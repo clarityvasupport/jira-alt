@@ -163,7 +163,7 @@ function createMockD1(): D1Mock {
       if (norm.startsWith('INSERT INTO users')) {
         return {
           bind: (...args: unknown[]) => {
-            const [id, tenantId, email, passwordHash, name, role, status] = args
+            const [id, tenantId, email, passwordHash, name, role, status] = args as [string, string, string, string, string, string, string]
             users[id as string] = {
               id, tenant_id: tenantId, email, password_hash: passwordHash, name, role, status,
             }
@@ -182,7 +182,7 @@ function createMockD1(): D1Mock {
         return {
           bind: (...args: unknown[]) => {
             // SQL uses ?4 twice (created_at + last_active_at), so 8 bind values map to 9 columns
-            const [id, userId, tenantId, createdAt, idleExp, absExp] = args
+            const [id, userId, tenantId, createdAt, idleExp, absExp] = args as [string, string, string, number, number, number]
             sessions[id as string] = {
               id, user_id: userId, tenant_id: tenantId,
               created_at: createdAt, last_active_at: createdAt,
@@ -286,7 +286,7 @@ async function req(
   return app.fetch(
     new Request(`http://localhost${path}`, init),
     env,
-    {} as ExecutionContext
+    undefined
   )
 }
 
