@@ -1,0 +1,9 @@
+# Copy to .dev.vars for local dev. Never commit .dev.vars.
+# Populated in Phase 1 (auth) — leave placeholders until then.
+
+# Session signing key (>= 32 random bytes, base64). Phase 1.
+# SESSION_SECRET=
+
+# Google OAuth. Phase 1b.
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=

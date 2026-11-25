@@ -55,7 +55,7 @@ Since this is a Single Page Application (SPA), routing is handled via React stat
 - `Settings Sub-pages`: Replaces Settings view with Team/Fields/Automations.
 
 ## Current State
-The entire Frontend UI shell is **100% complete** with realistic mock data. The D1 database schema has been expanded to support all entities.
+The Frontend UI shell is **visually complete** with realistic mock data. Phase 0 (baseline, guardrails, seed, test harness) is done. Phase 1 (auth + tenant isolation) is next — that's the gate before any UI is wired to real APIs.
 
 - [x] **Phase 1:** Initialize React + Vite + Hono architecture.
 - [x] **Phase 2:** Multi-tenant Database Schema (Tenants, Leads).
@@ -65,7 +65,19 @@ The entire Frontend UI shell is **100% complete** with realistic mock data. The 
 - [x] **Phase 6:** Settings Sub-pages (Team Limits, Custom Fields, Automations).
 - [x] **Phase 7:** Expanded D1 Schema (Jobs, Tasks, Pipeline Stages, Automations).
 
+## Phase 0 — Baseline & Guardrails ✅ (completed)
+- [x] **0.1** Vitest + Testing Library installed (`npm run test:run`)
+- [x] **0.2** `vitest.config.ts`, smoke test, `src/lib/cn.ts` (build + tests green)
+- [x] **0.3** `wrangler.jsonc` env split (dev / production). **Prod D1 `database_id` still `REPLACE_ME`** — see TODO.
+- [x] **0.4** `.dev.vars` gitignored + `.dev.vars.example` added
+- [x] **0.5** `scripts/seed.sql` — idempotent 2-tenant seed (tenant_1: 3 leads / 1 job, tenant_2: 3 leads / 2 jobs)
+- [x] **0.6** `STACK.md` committed (locked stack + known gaps)
+
 ## Upcoming
-- [ ] **Phase 8:** Build Hono CRUD routes for Jobs, Activities, and Custom Fields.
-- [ ] **Phase 9:** Wire the React Frontend to the Backend API (Replace all mock data with `fetch`).
-- [ ] **Phase 10:** Auth & Tenant Isolation (Google OAuth).
+- [ ] **Phase 1:** Auth, tenant middleware, remove hardcoded `'tenant_1'`, expand schema (users, contacts, activities, forms, recurring_plans, audit_log).
+- [ ] **Phase 2:** Hono CRUD routes (Contacts, Leads, Activities, Tasks) + TanStack Query on the client.
+- [ ] **Phase 3:** Jobs recurrence engine (Cron Trigger).
+- [ ] **Phase 4:** Form builder & public submissions.
+- [ ] **Phase 5:** Roles, plan limits, custom fields enforcement.
+- [ ] **Phase 6:** Privacy export, tenant deletion, audit log.
+- [ ] **Phase 7:** Navigation & UI realignment to PRD mobile spec.

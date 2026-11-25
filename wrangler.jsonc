@@ -6,11 +6,26 @@
     "directory": "./dist",
     "binding": "ASSETS"
   },
+  // Top-level D1 = local dev. Vite plugin reads this for `npm run dev`.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "jira-db",
       "database_id": "7d6b7977-4f78-44a3-a9f1-01495d31df11"
     }
-  ]
+  ],
+  "env": {
+    "production": {
+      "name": "crm-app-prod",
+      // TODO Phase 0.x: run `npx wrangler d1 create jira-db-prod`,
+      // then replace REPLACE_ME with the returned database_id.
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "jira-db-prod",
+          "database_id": "REPLACE_ME"
+        }
+      ]
+    }
+  }
 }
