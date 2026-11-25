@@ -186,7 +186,7 @@ app.post('/api/auth/register', async (c) => {
       201,
       { 'Set-Cookie': sessionCookieOptions(signedCookie, SESSION_MAX_AGE) }
     )
-  } catch (e: unknown) {
+  } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     return c.json({ error: message }, 500)
   }
@@ -265,7 +265,7 @@ app.post('/api/auth/login', async (c) => {
       200,
       { 'Set-Cookie': sessionCookieOptions(signedCookie, SESSION_MAX_AGE) }
     )
-  } catch (e: unknown) {
+  } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     return c.json({ error: message }, 500)
   }
@@ -283,7 +283,7 @@ app.post('/api/auth/logout', async (c) => {
     }
 
     return c.json({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie() })
-  } catch (e: unknown) {
+  } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     return c.json({ error: message }, 500)
   }
@@ -301,7 +301,7 @@ app.get('/api/leads', async (c) => {
       'SELECT * FROM leads WHERE tenant_id = ?1 ORDER BY created_at DESC'
     ).bind(tenant_id).all()
     return c.json(results)
-  } catch (e: unknown) {
+  } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     return c.json({ error: message }, 500)
   }
@@ -330,7 +330,7 @@ app.get('/api/jobs', async (c) => {
     }
 
     return c.json(jobs)
-  } catch (e: unknown) {
+  } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     return c.json({ error: message }, 500)
   }
