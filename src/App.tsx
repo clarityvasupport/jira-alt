@@ -95,6 +95,12 @@ interface CustomField {
   type: string;
 }
 
+interface Automation {
+  id: number;
+  name: string;
+  active: number;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -107,6 +113,7 @@ export default function App() {
   const [forms, setForms] = useState<Form[]>([]);
   const [users, setUsers] = useState<TeamUser[]>([]);
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
+  const [automations, setAutomations] = useState<Automation[]>([]);
 
   const [user, setUser] = useState<{ id: string; name: string; email: string; role: string; tenant_id: string } | null | undefined>(undefined);
   const [loginEmail, setLoginEmail] = useState('demo1@example.test');
@@ -170,6 +177,16 @@ export default function App() {
       .catch(err => console.error("Failed to fetch stages:", err));
   };
 
+  const loadAutomations = () => {
+    fetch('/api/automations')
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) setAutomations(data);
+      })
+      .catch(err => console.error("Failed to fetch automations:", err));
+  };
+
   const loadCustomFields = () => {
     fetch('/api/custom-fields')
       .then(async (res) => {
@@ -219,6 +236,7 @@ export default function App() {
       loadForms();
       loadUsers();
       loadCustomFields();
+      loadAutomations();
     }
   }, [user]);
 
@@ -268,13 +286,6 @@ export default function App() {
   const [builderName, setBuilderName] = useState('');
   const [builderDescription, setBuilderDescription] = useState('');
   const [builderFields, setBuilderFields] = useState<FormField[]>([]);
-  
-  // Mock Automations State
-  const [automations, setAutomations] = useState([
-    { id: 1, name: 'Auto-assign new leads', active: true },
-    { id: 2, name: 'Send welcome email', active: true },
-    { id: 3, name: 'Create task on stage change', active: false },
-  ]);
   
   // Modals & Drawers
   const [showLeadModal, setShowLeadModal] = useState(false);
@@ -837,15 +848,31 @@ export default function App() {
                 <button onClick={() => setSettingsView('main')} className="text-sm font-semibold text-indigo-600 mb-2 flex items-center gap-1">&larr; Back</button>
                 <div className="mb-4">
                   <h2 className="text-xl font-bold text-gray-900">Automations</h2>
-                  <p className="text-xs text-gray-500">15 of 100 runs used this month</p>
+                  <p className="text-xs text-gray-500">{automations.filter(a => a.active).length} of {automations.length} active</p>
                 </div>
                 <div className="bg-white rounded-xl border border-gray-100 shadow-sm divide-y divide-gray-50">
+                  {automations.length === 0 && (
+                    <div className="p-6 text-center text-gray-400 text-sm">No automations configured.</div>
+                  )}
                   {automations.map(auto => (
                     <div key={auto.id} className="p-4 flex items-center justify-between">
                       <span className="text-sm font-medium text-gray-800">{auto.name}</span>
-                      <button 
-                        onClick={() => {
-                          setAutomations(automations.map(a => a.id === auto.id ? { ...a, active: !a.active } : a));
+                      <button
+                        onClick={async () => {
+                          const nextActive = auto.active ? 0 : 1;
+                          const prev = automations;
+                          setAutomations(prev.map(a => a.id === auto.id ? { ...a, active: nextActive } : a));
+                          try {
+                            const res = await fetch(`/api/automations/${auto.id}`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ active: nextActive === 1 }),
+                            });
+                            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                          } catch (err) {
+                            reportError('Failed to toggle automation', err);
+                            setAutomations(prev);
+                          }
                         }}
                         className={`w-11 h-6 rounded-full transition-colors relative ${auto.active ? 'bg-indigo-600' : 'bg-gray-200'}`}
                       >

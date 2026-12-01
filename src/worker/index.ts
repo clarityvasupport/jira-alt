@@ -1324,4 +1324,52 @@ app.delete('/api/custom-fields/:id', async (c) => {
   }
 })
 
+// ─── Automations (read + toggle active) ─────────────────────────────────────
+
+app.get('/api/automations', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const { results } = await c.env.DB.prepare(
+      'SELECT id, name, active FROM automations WHERE tenant_id = ?1 ORDER BY id ASC'
+    ).bind(tenant_id).all()
+    return c.json(results ?? [])
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.patch('/api/automations/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const autoId = Number(c.req.param('id'))
+    if (!Number.isFinite(autoId)) return c.json({ error: 'invalid id' }, 400)
+
+    const body = await c.req.json<{ active?: boolean; name?: string }>()
+    const fields: string[] = []
+    const values: unknown[] = []
+    let i = 1
+    if (typeof body.active === 'boolean') {
+      fields.push(`active = ?${i++}`)
+      values.push(body.active ? 1 : 0)
+    }
+    if (typeof body.name === 'string' && body.name.trim()) {
+      fields.push(`name = ?${i++}`)
+      values.push(body.name.trim())
+    }
+    if (fields.length === 0) return c.json({ error: 'no fields to update' }, 400)
+
+    values.push(tenant_id, autoId)
+    const result = await c.env.DB.prepare(
+      `UPDATE automations SET ${fields.join(', ')} WHERE tenant_id = ?${i++} AND id = ?${i++}`
+    ).bind(...values).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
 export default app
