@@ -209,7 +209,9 @@ export default function App() {
   const [settingsView, setSettingsView] = useState<'main' | 'team' | 'fields' | 'automations' | 'forms' | 'pipeline'>('main');
   
   const [newStageName, setNewStageName] = useState('');
-  const [selectedForm, setSelectedForm] = useState<string | null>(null);
+  const [selectedForm, setSelectedForm] = useState<Form | null>(null);
+  const [submissionData, setSubmissionData] = useState<Record<string, string>>({});
+  const [submissionBusy, setSubmissionBusy] = useState(false);
   const [showFormBuilder, setShowFormBuilder] = useState(false);
   const [builderName, setBuilderName] = useState('');
   const [builderDescription, setBuilderDescription] = useState('');
@@ -604,7 +606,15 @@ export default function App() {
                           {form.description ? ` · ${form.description}` : ''}
                         </div>
                       </div>
-                      <button onClick={() => setSelectedForm(form.name)} className="text-xs text-indigo-600 font-semibold flex-shrink-0">Fill &rarr;</button>
+                      <button
+                        onClick={() => {
+                          const initial: Record<string, string> = {};
+                          for (const f of form.fields) initial[f.name] = '';
+                          setSubmissionData(initial);
+                          setSelectedForm(form);
+                        }}
+                        className="text-xs text-indigo-600 font-semibold flex-shrink-0"
+                      >Fill &rarr;</button>
                     </div>
                   ))}
                 </div>
@@ -1717,36 +1727,97 @@ export default function App() {
         <div className="absolute inset-0 bg-black/40 z-50 flex flex-col justify-end" onClick={() => setSelectedForm(null)}>
           <div className="bg-white rounded-t-2xl p-5 h-[85%] overflow-y-auto flex flex-col shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex justify-between items-center mb-6">
-              <h2 className="text-xl font-bold text-gray-900">{selectedForm}</h2>
-              <button onClick={() => setSelectedForm(null)} className="p-2 bg-gray-100 rounded-full text-gray-600"><X size={20} /></button>
+              <div className="min-w-0">
+                <h2 className="text-xl font-bold text-gray-900 truncate">{selectedForm.name}</h2>
+                {selectedForm.description && (
+                  <p className="text-xs text-gray-500 mt-0.5 truncate">{selectedForm.description}</p>
+                )}
+              </div>
+              <button onClick={() => setSelectedForm(null)} className="p-2 bg-gray-100 rounded-full text-gray-600 flex-shrink-0"><X size={20} /></button>
             </div>
-            <form className="flex flex-col gap-4 flex-1" onSubmit={(e) => {
+            <form className="flex flex-col gap-4 flex-1" onSubmit={async (e) => {
               e.preventDefault();
-              alert('Form submitted successfully (UI only)');
-              setSelectedForm(null);
+              if (!selectedForm || submissionBusy) return;
+              setSubmissionBusy(true);
+              try {
+                const res = await fetch(`/api/forms/${selectedForm.id}/submit`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ data: submissionData }),
+                });
+                if (!res.ok) {
+                  const b = await res.json().catch(() => ({}));
+                  showToast(b.error ?? `Failed to submit (HTTP ${res.status})`);
+                  return;
+                }
+                const result = await res.json();
+                if (result.lead_id) {
+                  showToast(`Submitted · lead #${result.lead_id} created`);
+                  loadLeads();
+                } else {
+                  showToast('Submitted');
+                }
+                setSelectedForm(null);
+                setSubmissionData({});
+              } catch (err) {
+                reportError('Failed to submit form', err);
+              } finally {
+                setSubmissionBusy(false);
+              }
             }}>
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Full Name</label>
-                <input required className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="Client Name" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Property Address</label>
-                <input required className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="123 Main St" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Service Needed</label>
-                <select className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white">
-                  <option>Deep Clean</option>
-                  <option>Renovation</option>
-                  <option>Consultation</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Additional Notes</label>
-                <textarea rows={3} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 resize-none" placeholder="Tell us more..."></textarea>
-              </div>
+              {selectedForm.fields.map(field => (
+                <div key={field.name}>
+                  <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">
+                    {field.label}
+                    {field.required && <span className="text-red-500 ml-0.5">*</span>}
+                  </label>
+                  {field.type === 'textarea' ? (
+                    <textarea
+                      required={!!field.required}
+                      value={submissionData[field.name] ?? ''}
+                      onChange={e => setSubmissionData({ ...submissionData, [field.name]: e.target.value })}
+                      rows={3}
+                      className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 resize-none"
+                    />
+                  ) : field.type === 'select' ? (
+                    <select
+                      required={!!field.required}
+                      value={submissionData[field.name] ?? ''}
+                      onChange={e => setSubmissionData({ ...submissionData, [field.name]: e.target.value })}
+                      className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                    >
+                      <option value="">— Select —</option>
+                      {(field.options ?? []).map(opt => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  ) : field.type === 'number' ? (
+                    <input
+                      type="number"
+                      required={!!field.required}
+                      value={submissionData[field.name] ?? ''}
+                      onChange={e => setSubmissionData({ ...submissionData, [field.name]: e.target.value })}
+                      className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500"
+                    />
+                  ) : (
+                    <input
+                      type="text"
+                      required={!!field.required}
+                      value={submissionData[field.name] ?? ''}
+                      onChange={e => setSubmissionData({ ...submissionData, [field.name]: e.target.value })}
+                      className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500"
+                    />
+                  )}
+                </div>
+              ))}
               <div className="mt-auto pt-4 pb-safe">
-                <button type="submit" className="w-full bg-indigo-600 text-white font-bold py-4 rounded-xl shadow-lg hover:bg-indigo-700">Submit Form</button>
+                <button
+                  type="submit"
+                  disabled={submissionBusy}
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold py-4 rounded-xl shadow-lg transition"
+                >
+                  {submissionBusy ? 'Submitting…' : 'Submit Form'}
+                </button>
               </div>
             </form>
           </div>
