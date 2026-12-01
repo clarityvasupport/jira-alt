@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { 
   Home, Users, Settings, MapPin, ChevronRight, CheckSquare, Search, Plus, X, 
   LayoutDashboard, Phone, Mail, DollarSign, Trash2
@@ -39,12 +39,69 @@ export default function App() {
   const [leads, setLeads] = useState<Lead[]>(mockLeads);
   const [jobs, setJobs] = useState<Job[]>([]);
 
-  useEffect(() => {
+  const [user, setUser] = useState<{ id: string; name: string; email: string; role: string; tenant_id: string } | null | undefined>(undefined);
+  const [loginEmail, setLoginEmail] = useState('demo1@example.test');
+  const [loginPassword, setLoginPassword] = useState('demo1234');
+  const [loginError, setLoginError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+
+  const loadJobs = () => {
     fetch('/api/jobs')
-      .then(res => res.json())
-      .then(data => setJobs(data))
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) setJobs(data);
+      })
       .catch(err => console.error("Failed to fetch jobs:", err));
+  };
+
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then(async (res) => {
+        if (res.ok) {
+          const data = await res.json();
+          setUser(data.user);
+        } else {
+          setUser(null);
+        }
+      })
+      .catch(() => setUser(null));
   }, []);
+
+  useEffect(() => {
+    if (user) loadJobs();
+  }, [user]);
+
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginBusy(true);
+    setLoginError('');
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      setUser(data.user);
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch (err) { console.error('Logout failed:', err); }
+    setUser(null);
+    setJobs([]);
+  };
   const [showFabMenu, setShowFabMenu] = useState(false);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [settingsView, setSettingsView] = useState<'main' | 'team' | 'fields' | 'automations' | 'forms' | 'pipeline'>('main');
@@ -74,6 +131,64 @@ export default function App() {
   
   const [showJobModal, setShowJobModal] = useState(false);
   const [jobData, setJobData] = useState({ title: '', client: '', type: 'One-time' as 'One-time' | 'Recurring', frequency: 'Weeks', interval: 1 });
+
+  if (user === undefined) {
+    return (
+      <div className="max-w-md mx-auto h-[100dvh] bg-gray-50 flex items-center justify-center font-sans">
+        <div className="text-gray-400 text-sm">Loading…</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="max-w-md mx-auto h-[100dvh] bg-gray-50 flex flex-col justify-center px-6 font-sans">
+        <div className="mb-8 text-center">
+          <div className="font-bold text-2xl text-indigo-600 tracking-tight">SaaS CRM</div>
+          <div className="text-sm text-gray-500 mt-1">Sign in to continue</div>
+        </div>
+        <form onSubmit={handleLogin} className="flex flex-col gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Email</label>
+            <input
+              type="email"
+              required
+              value={loginEmail}
+              onChange={e => setLoginEmail(e.target.value)}
+              className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+              placeholder="you@example.com"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Password</label>
+            <input
+              type="password"
+              required
+              value={loginPassword}
+              onChange={e => setLoginPassword(e.target.value)}
+              className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+              placeholder="••••••••"
+            />
+          </div>
+          {loginError && (
+            <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl p-3">
+              {loginError}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={loginBusy}
+            className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold py-4 rounded-xl shadow-lg transition"
+          >
+            {loginBusy ? 'Signing in…' : 'Sign In'}
+          </button>
+          <p className="text-center text-xs text-gray-400 mt-2">
+            Dev seed: <code>demo1@example.test</code> / <code>demo1234</code>
+          </p>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-md mx-auto h-[100dvh] bg-gray-50 relative flex flex-col overflow-hidden shadow-2xl sm:border-x sm:border-gray-200 font-sans">
@@ -227,7 +342,7 @@ export default function App() {
                   </div>
                 </div>
                 <div className="bg-white rounded-xl border border-gray-100 overflow-hidden shadow-sm">
-                  <div className="p-4 font-medium text-red-600 hover:bg-red-50 cursor-pointer text-center">Sign Out</div>
+                  <div onClick={handleLogout} className="p-4 font-medium text-red-600 hover:bg-red-50 cursor-pointer text-center">Sign Out</div>
                 </div>
                 <p className="text-center text-xs text-gray-400 mt-6">SaaS CRM v1.0.0 • Free Plan</p>
               </div>
@@ -565,7 +680,28 @@ export default function App() {
                 <div className="divide-y divide-gray-50">
                   {selectedJob.tasks.map(task => (
                     <div key={task.id} className="p-4 flex items-center gap-3">
-                      <input type="checkbox" checked={task.completed} readOnly className="w-5 h-5 rounded text-indigo-600 border-gray-300 focus:ring-indigo-500" />
+                      <input
+                        type="checkbox"
+                        checked={task.completed}
+                        onChange={async (e) => {
+                          const completed = e.target.checked;
+                          try {
+                            const res = await fetch(`/api/jobs/${selectedJob.id}/tasks/${task.id}`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ completed }),
+                            });
+                            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                            const updatedTasks = selectedJob.tasks.map(t => t.id === task.id ? { ...t, completed } : t);
+                            const updatedJob = { ...selectedJob, tasks: updatedTasks };
+                            setJobs(jobs.map(j => j.id === selectedJob.id ? updatedJob : j));
+                            setSelectedJob(updatedJob);
+                          } catch (err) {
+                            console.error('Failed to toggle task:', err);
+                          }
+                        }}
+                        className="w-5 h-5 rounded text-indigo-600 border-gray-300 focus:ring-indigo-500"
+                      />
                       <span className={`text-sm ${task.completed ? 'line-through text-gray-400' : 'text-gray-700 font-medium'}`}>
                         {task.title}
                       </span>
@@ -574,7 +710,28 @@ export default function App() {
                 </div>
               </div>
 
-              <button className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-sm transition">
+              <button
+                onClick={async () => {
+                  const next = selectedJob.status === 'Pending' ? 'In Progress'
+                    : selectedJob.status === 'In Progress' ? 'Completed'
+                    : 'Pending';
+                  const nextProgress = next === 'Completed' ? 100 : next === 'In Progress' ? 50 : 0;
+                  try {
+                    const res = await fetch(`/api/jobs/${selectedJob.id}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ status: next, progress: nextProgress }),
+                    });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const updated = { ...selectedJob, status: next as Job['status'], progress: nextProgress };
+                    setJobs(jobs.map(j => j.id === selectedJob.id ? updated : j));
+                    setSelectedJob(updated);
+                  } catch (err) {
+                    console.error('Failed to update job status:', err);
+                  }
+                }}
+                className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-sm transition"
+              >
                 Update Job Status
               </button>
             </div>
@@ -628,22 +785,28 @@ export default function App() {
               <h2 className="text-xl font-bold text-gray-900">New Job</h2>
               <button onClick={() => setShowJobModal(false)} className="p-2 bg-gray-100 rounded-full text-gray-600"><X size={20} /></button>
             </div>
-            <form className="flex flex-col gap-4 flex-1" onSubmit={(e) => {
+            <form className="flex flex-col gap-4 flex-1" onSubmit={async (e) => {
               e.preventDefault();
-              const newJob: Job = {
-                id: Date.now(),
-                title: jobData.title,
-                client: jobData.client,
-                type: jobData.type,
-                frequency: jobData.type === 'Recurring' ? jobData.frequency : undefined,
-                interval: jobData.type === 'Recurring' ? jobData.interval : undefined,
-                status: 'Pending',
-                progress: 0,
-                tasks: []
-              };
-              setJobs([newJob, ...jobs]);
-              setShowJobModal(false);
-              setJobData({ title: '', client: '', type: 'One-time', frequency: 'Weeks', interval: 1 });
+              try {
+                const res = await fetch('/api/jobs', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    title: jobData.title,
+                    client: jobData.client,
+                    type: jobData.type,
+                    frequency: jobData.type === 'Recurring' ? jobData.frequency : null,
+                    interval: jobData.type === 'Recurring' ? jobData.interval : null,
+                  }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const created = await res.json();
+                setJobs([created, ...jobs]);
+                setShowJobModal(false);
+                setJobData({ title: '', client: '', type: 'One-time', frequency: 'Weeks', interval: 1 });
+              } catch (err) {
+                console.error('Failed to create job:', err);
+              }
             }}>
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Job Title</label>

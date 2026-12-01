@@ -336,4 +336,155 @@ app.get('/api/jobs', async (c) => {
   }
 })
 
+// ─── Jobs CRUD (all tenant-scoped via session) ──────────────────────────────
+
+const JOB_UPDATABLE = new Set([
+  'title', 'client', 'type', 'frequency', 'interval', 'status', 'progress',
+])
+
+// Create Job (+ optional initial tasks)
+app.post('/api/jobs', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const body = await c.req.json<{
+      title: string
+      client: string
+      type: 'One-time' | 'Recurring'
+      frequency?: string | null
+      interval?: number | null
+      status?: string
+      progress?: number
+      tasks?: { title: string }[]
+    }>()
+
+    if (!body.title || !body.client || !body.type) {
+      return c.json({ error: 'title, client, and type are required' }, 400)
+    }
+
+    const status = body.status ?? 'Pending'
+    const progress = typeof body.progress === 'number' ? body.progress : 0
+    const frequency = body.type === 'Recurring' ? (body.frequency ?? 'Weeks') : null
+    const interval = body.type === 'Recurring' ? (body.interval ?? 1) : null
+
+    const insert = await c.env.DB.prepare(
+      `INSERT INTO jobs (tenant_id, title, client, type, frequency, interval, status, progress)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
+    ).bind(tenant_id, body.title, body.client, body.type, frequency, interval, status, progress).run()
+
+    const jobId = insert.meta.last_row_id as number
+
+    if (Array.isArray(body.tasks)) {
+      for (const t of body.tasks) {
+        if (!t || typeof t.title !== 'string' || t.title.trim() === '') continue
+        await c.env.DB.prepare(
+          'INSERT INTO job_tasks (job_id, title, completed) VALUES (?1, ?2, 0)'
+        ).bind(jobId, t.title).run()
+      }
+    }
+
+    const { results } = await c.env.DB.prepare(
+      'SELECT id, title, completed FROM job_tasks WHERE job_id = ?1 ORDER BY id ASC'
+    ).bind(jobId).all()
+    const tasks = (results as { id: number; title: string; completed: number }[]).map((t) => ({
+      id: t.id, title: t.title, completed: t.completed === 1,
+    }))
+
+    return c.json({
+      id: jobId, tenant_id, title: body.title, client: body.client,
+      type: body.type, frequency, interval, status, progress, tasks,
+    }, 201)
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+// Update Job (whitelisted fields only)
+app.patch('/api/jobs/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const jobId = Number(c.req.param('id'))
+    if (!Number.isFinite(jobId)) return c.json({ error: 'invalid id' }, 400)
+
+    const body = await c.req.json<Record<string, unknown>>()
+    const fields: string[] = []
+    const values: unknown[] = []
+    let i = 1
+    for (const [k, v] of Object.entries(body)) {
+      if (v === undefined) continue
+      if (!JOB_UPDATABLE.has(k)) return c.json({ error: `field "${k}" not updatable` }, 400)
+      fields.push(`${k} = ?${i++}`)
+      values.push(v)
+    }
+    if (fields.length === 0) return c.json({ error: 'no fields to update' }, 400)
+
+    values.push(tenant_id, jobId)
+    const result = await c.env.DB.prepare(
+      `UPDATE jobs SET ${fields.join(', ')} WHERE tenant_id = ?${i++} AND id = ?${i++}`
+    ).bind(...values).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+// Delete Job (and its tasks)
+app.delete('/api/jobs/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const jobId = Number(c.req.param('id'))
+    if (!Number.isFinite(jobId)) return c.json({ error: 'invalid id' }, 400)
+
+    const existing = await c.env.DB.prepare(
+      'SELECT id FROM jobs WHERE tenant_id = ?1 AND id = ?2'
+    ).bind(tenant_id, jobId).first()
+    if (!existing) return c.json({ error: 'not found' }, 404)
+
+    await c.env.DB.batch([
+      c.env.DB.prepare('DELETE FROM job_tasks WHERE job_id = ?1').bind(jobId),
+      c.env.DB.prepare('DELETE FROM jobs WHERE tenant_id = ?1 AND id = ?2').bind(tenant_id, jobId),
+    ])
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+// Update / toggle a task (scoped to a job in the current tenant)
+app.patch('/api/jobs/:id/tasks/:taskId', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const jobId = Number(c.req.param('id'))
+    const taskId = Number(c.req.param('taskId'))
+    if (!Number.isFinite(jobId) || !Number.isFinite(taskId)) {
+      return c.json({ error: 'invalid id' }, 400)
+    }
+
+    const body = await c.req.json<{ completed?: boolean; title?: string }>()
+    const fields: string[] = []
+    const values: unknown[] = []
+    let i = 1
+    if (typeof body.completed === 'boolean') { fields.push(`completed = ?${i++}`); values.push(body.completed ? 1 : 0) }
+    if (typeof body.title === 'string') { fields.push(`title = ?${i++}`); values.push(body.title) }
+    if (fields.length === 0) return c.json({ error: 'no fields to update' }, 400)
+
+    values.push(jobId, taskId, tenant_id)
+    const result = await c.env.DB.prepare(
+      `UPDATE job_tasks SET ${fields.join(', ')}
+         WHERE job_id = ?${i++} AND id = ?${i++}
+           AND job_id IN (SELECT id FROM jobs WHERE tenant_id = ?${i++})`
+    ).bind(...values).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
 export default app

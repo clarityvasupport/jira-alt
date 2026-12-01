@@ -55,7 +55,7 @@ Since this is a Single Page Application (SPA), routing is handled via React stat
 - `Settings Sub-pages`: Replaces Settings view with Team/Fields/Automations.
 
 ## Current State
-The Frontend UI shell is **visually complete** with realistic mock data. Phase 0 (baseline, guardrails, seed, test harness) is done. Phase 1 (auth + tenant isolation) is complete — worker API is protected by session middleware and all routes are tenant-scoped.
+The Frontend UI shell is **visually complete** with realistic mock data. Phase 0 (baseline, guardrails, seed, test harness) is done. Phase 1 (auth + tenant isolation) is complete — worker API is protected by session middleware and all routes are tenant-scoped. Phase 8 (Jobs CRUD routes) is done and curl-verified.
 
 - [x] **Phase 1:** Initialize React + Vite + Hono architecture.
 - [x] **Phase 2:** Multi-tenant Database Schema (Tenants, Leads).
@@ -65,6 +65,7 @@ The Frontend UI shell is **visually complete** with realistic mock data. Phase 0
 - [x] **Phase 6:** Settings Sub-pages (Team Limits, Custom Fields, Automations).
 - [x] **Phase 7:** Expanded D1 Schema (Jobs, Tasks, Pipeline Stages, Automations).
 - [x] **Phase 1b:** Auth middleware, auth routes (register/login/logout/me), tenant-scoped API, worker tests.
+- [x] **Phase 8:** Jobs CRUD API (POST/PATCH/DELETE /api/jobs + task PATCH). Tenant-scoped, curl-verified.
 
 ## Phase 0 — Baseline & Guardrails ✅ (completed)
 - [x] **0.1** Vitest + Testing Library installed (`npm run test:run`)
@@ -75,6 +76,8 @@ The Frontend UI shell is **visually complete** with realistic mock data. Phase 0
 - [x] **0.6** `STACK.md` committed (locked stack + known gaps)
 
 ## Upcoming
+- [x] **Phase 9:** `App.tsx` write actions wired to Jobs CRUD (create/update/delete/task-toggle). Auth gate added — unauth `/api/jobs` no longer crashes `.map`. Verified in browser.
+- [x] **Phase 9b:** Login/Logout UI. Auth gate via /api/auth/me, login form on 401, Sign Out wired to /api/auth/logout.
 - [ ] **Phase 2:** Hono CRUD routes (Contacts, Leads, Activities, Tasks) + TanStack Query on the client.
 - [ ] **Phase 3:** Jobs recurrence engine (Cron Trigger).
 - [ ] **Phase 4:** Form builder & public submissions.
