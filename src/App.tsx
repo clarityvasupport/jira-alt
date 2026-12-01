@@ -80,6 +80,15 @@ interface FormSubmission {
   created_at: string;
 }
 
+interface TeamUser {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  status: string;
+  created_at: string;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -90,6 +99,7 @@ export default function App() {
   const [stages, setStages] = useState<string[]>(['New Lead', 'Qualified', 'Proposal', 'Closed Won']);
   const [stageRows, setStageRows] = useState<{ id: number; name: string; position: number }[]>([]);
   const [forms, setForms] = useState<Form[]>([]);
+  const [users, setUsers] = useState<TeamUser[]>([]);
 
   const [user, setUser] = useState<{ id: string; name: string; email: string; role: string; tenant_id: string } | null | undefined>(undefined);
   const [loginEmail, setLoginEmail] = useState('demo1@example.test');
@@ -153,6 +163,16 @@ export default function App() {
       .catch(err => console.error("Failed to fetch stages:", err));
   };
 
+  const loadUsers = () => {
+    fetch('/api/users')
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) setUsers(data);
+      })
+      .catch(err => console.error("Failed to fetch users:", err));
+  };
+
   const loadForms = () => {
     fetch('/api/forms')
       .then(async (res) => {
@@ -180,6 +200,7 @@ export default function App() {
       loadContacts();
       loadStages();
       loadForms();
+      loadUsers();
     }
   }, [user]);
 
@@ -543,22 +564,36 @@ export default function App() {
                 <div className="flex justify-between items-end mb-4">
                   <div>
                     <h2 className="text-xl font-bold text-gray-900">Team Members</h2>
-                    <p className="text-xs text-gray-500">3 of 5 users used (Free Plan)</p>
+                    <p className="text-xs text-gray-500">{users.length} user{users.length === 1 ? '' : 's'} · Free Plan</p>
                   </div>
-                  <button className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-semibold">+ Invite</button>
+                  <button
+                    onClick={() => showToast('Invite flow coming in a future phase')}
+                    className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-semibold"
+                  >+ Invite</button>
                 </div>
                 <div className="bg-white rounded-xl border border-gray-100 shadow-sm divide-y divide-gray-50">
-                  {['Clarity VA (You)', 'Sarah Jenkins', 'Mike Ross'].map((name, i) => (
-                    <div key={name} className="p-4 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs">{name.substring(0,2)}</div>
-                        <div>
-                          <div className="font-semibold text-gray-900 text-sm">{name}</div>
-                          <div className="text-xs text-gray-500">{i === 0 ? 'Admin' : 'Field Worker'}</div>
+                  {users.length === 0 && (
+                    <div className="p-6 text-center text-gray-400 text-sm">No team members yet.</div>
+                  )}
+                  {users.map(u => {
+                    const initials = (u.name || u.email).substring(0, 2).toUpperCase();
+                    const isSelf = user?.id === u.id;
+                    return (
+                      <div key={u.id} className="p-4 flex items-center justify-between">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs flex-shrink-0">{initials}</div>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-gray-900 text-sm truncate">
+                              {u.name}{isSelf ? ' (You)' : ''}
+                            </div>
+                            <div className="text-xs text-gray-500 truncate">
+                              {u.role}{u.status !== 'active' ? ` · ${u.status}` : ''} · {u.email}
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

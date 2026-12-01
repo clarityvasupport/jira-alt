@@ -1201,4 +1201,22 @@ app.get('/api/forms/:id/submissions', async (c) => {
   }
 })
 
+// ─── Users (tenant-scoped, read-only for S1) ────────────────────────────────
+
+app.get('/api/users', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const { results } = await c.env.DB.prepare(
+      `SELECT id, email, name, role, status, created_at
+         FROM users
+        WHERE tenant_id = ?1
+        ORDER BY created_at ASC`
+    ).bind(tenant_id).all()
+    return c.json(results ?? [])
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
 export default app
