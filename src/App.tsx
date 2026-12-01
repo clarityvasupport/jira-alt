@@ -139,10 +139,23 @@ export default function App() {
   const [showJobModal, setShowJobModal] = useState(false);
   const [jobData, setJobData] = useState({ title: '', client: '', type: 'One-time' as 'One-time' | 'Recurring', frequency: 'Weeks', interval: 1 });
 
+  const [toast, setToast] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 3000);
+  };
+  const reportError = (msg: string, err: unknown) => {
+    console.error(msg, err);
+    showToast(msg);
+  };
+
   if (user === undefined) {
     return (
       <div className="max-w-md mx-auto h-[100dvh] bg-gray-50 flex items-center justify-center font-sans">
-        <div className="text-gray-400 text-sm">Loading…</div>
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-6 h-6 rounded-full border-2 border-indigo-200 border-t-indigo-600 animate-spin" />
+          <div className="text-gray-400 text-xs">Loading…</div>
+        </div>
       </div>
     );
   }
@@ -216,6 +229,12 @@ export default function App() {
         {/* HOME TAB */}
         {activeTab === 'home' && (
           <div className="h-full w-full overflow-y-auto snap-y snap-mandatory scrollbar-hide">
+            {leads.length === 0 && (
+              <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center snap-start">
+                <div className="text-gray-400 text-sm">No leads yet.</div>
+                <div className="text-gray-400 text-xs mt-1">Tap the + button to add one.</div>
+              </div>
+            )}
             {leads.map((lead) => (
               <div key={lead.id} className="h-full w-full snap-start snap-always p-5 flex flex-col bg-white border-b border-gray-100">
                 <div className="flex-1 flex flex-col justify-center">
@@ -273,6 +292,11 @@ export default function App() {
               <input type="text" placeholder="Search contacts..." className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 focus:outline-none focus:border-indigo-500 bg-white" />
             </div>
             <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
+              {leads.length === 0 && (
+                <div className="text-center py-12 text-gray-400 text-sm">
+                  No contacts yet.
+                </div>
+              )}
               {leads.map(lead => (
                 <div key={lead.id} onClick={() => { setSelectedLead(lead); setDrawerTab('details'); }} className="p-4 border-b border-gray-100 flex items-center justify-between hover:bg-gray-50 cursor-pointer">
                   <div>
@@ -295,6 +319,11 @@ export default function App() {
             </div>
 
             <div className="space-y-3">
+              {jobs.length === 0 && (
+                <div className="text-center py-12 text-gray-400 text-sm">
+                  No jobs yet. Tap the + button to create one.
+                </div>
+              )}
               {jobs.map(job => (
                 <div key={job.id} onClick={() => setSelectedJob(job)} className="bg-white rounded-xl border border-gray-100 p-4 shadow-sm cursor-pointer hover:border-indigo-300 transition">
                   <div className="flex justify-between items-center mb-1">
@@ -307,7 +336,7 @@ export default function App() {
                       {job.status}
                     </span>
                   </div>
-                  <p className="text-sm text-gray-500 mb-3">{job.client} • {job.type} {job.type === 'Recurring' && `(Every ${job.interval} ${job.frequency})`}</p>
+                  <p className="text-sm text-gray-500 mb-3">{job.client} • {job.type} {job.type === 'Recurring' && job.interval && job.frequency && `(Every ${job.interval} ${job.frequency})`}</p>
                   
                   <div className="w-full bg-gray-100 rounded-full h-1.5 mb-1">
                     <div className="bg-indigo-600 h-1.5 rounded-full" style={{ width: `${job.progress}%` }}></div>
@@ -583,7 +612,7 @@ export default function App() {
                           });
                           if (!res.ok) throw new Error(`HTTP ${res.status}`);
                         } catch (err) {
-                          console.error('Failed to update lead status:', err);
+                          reportError('Failed to update lead status', err);
                           setSelectedLead(prev);
                           setLeads(leads.map(l => l.id === prev.id ? prev : l));
                         }
@@ -602,7 +631,7 @@ export default function App() {
                       setLeads(leads.filter(l => l.id !== selectedLead.id));
                       setSelectedLead(null);
                     } catch (err) {
-                      console.error('Failed to delete lead:', err);
+                      reportError('Failed to delete lead', err);
                     }
                   }} className="w-full py-3 bg-white border border-red-200 text-red-600 font-semibold rounded-xl flex items-center justify-center gap-2 hover:bg-red-50 transition">
                     <Trash2 size={18} /> Delete Lead
@@ -673,7 +702,7 @@ export default function App() {
                 setShowLeadModal(false);
                 setFormData({ company: '', contact: '', location: '', value: '', status: 'New Lead', description: '' });
               } catch (err) {
-                console.error('Failed to create lead:', err);
+                reportError('Failed to create lead', err);
               }
             }}>
               <div>
@@ -723,7 +752,7 @@ export default function App() {
             <div className="flex-1 overflow-y-auto p-5 bg-gray-50 space-y-4">
               <div className="flex gap-2">
                  <span className="bg-indigo-50 text-indigo-700 text-xs font-semibold px-3 py-1 rounded-full border border-indigo-100">
-                   {selectedJob.type} {selectedJob.type === 'Recurring' ? `• Every ${selectedJob.interval} ${selectedJob.frequency}` : ''}
+                   {selectedJob.type} {selectedJob.type === 'Recurring' && selectedJob.interval && selectedJob.frequency ? `• Every ${selectedJob.interval} ${selectedJob.frequency}` : ''}
                  </span>
                  <span className="bg-gray-100 text-gray-600 text-xs font-semibold px-3 py-1 rounded-full">{selectedJob.status}</span>
               </div>
@@ -752,7 +781,7 @@ export default function App() {
                             setJobs(jobs.map(j => j.id === selectedJob.id ? updatedJob : j));
                             setSelectedJob(updatedJob);
                           } catch (err) {
-                            console.error('Failed to toggle task:', err);
+                            reportError('Failed to toggle task', err);
                           }
                         }}
                         className="w-5 h-5 rounded text-indigo-600 border-gray-300 focus:ring-indigo-500"
@@ -782,12 +811,30 @@ export default function App() {
                     setJobs(jobs.map(j => j.id === selectedJob.id ? updated : j));
                     setSelectedJob(updated);
                   } catch (err) {
-                    console.error('Failed to update job status:', err);
+                    reportError('Failed to update job status', err);
                   }
                 }}
                 className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-sm transition"
               >
                 Update Job Status
+              </button>
+
+              <button
+                onClick={async () => {
+                  if (!selectedJob) return;
+                  try {
+                    const res = await fetch(`/api/jobs/${selectedJob.id}`, { method: 'DELETE' });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    setJobs(jobs.filter(j => j.id !== selectedJob.id));
+                    setSelectedJob(null);
+                    showToast('Job deleted');
+                  } catch (err) {
+                    reportError('Failed to delete job', err);
+                  }
+                }}
+                className="w-full py-3 bg-white border border-red-200 text-red-600 font-semibold rounded-xl flex items-center justify-center gap-2 hover:bg-red-50 transition"
+              >
+                <Trash2 size={18} /> Delete Job
               </button>
             </div>
           </div>
@@ -860,7 +907,7 @@ export default function App() {
                 setShowJobModal(false);
                 setJobData({ title: '', client: '', type: 'One-time', frequency: 'Weeks', interval: 1 });
               } catch (err) {
-                console.error('Failed to create job:', err);
+                reportError('Failed to create job', err);
               }
             }}>
               <div>
@@ -961,6 +1008,12 @@ export default function App() {
           <Settings size={22} strokeWidth={activeTab === 'settings' ? 2.5 : 2} /><span className="text-[10px] font-medium">Settings</span>
         </button>
       </nav>
+
+      {toast && (
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-[60] bg-gray-900 text-white text-sm font-medium px-4 py-2 rounded-xl shadow-lg">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

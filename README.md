@@ -79,6 +79,7 @@ The Frontend UI shell is **visually complete** with realistic mock data. Phase 0
 - [x] **Phase 9:** `App.tsx` write actions wired to Jobs CRUD (create/update/delete/task-toggle). Auth gate added — unauth `/api/jobs` no longer crashes `.map`. Verified in browser.
 - [x] **Phase 9b:** Login/Logout UI. Auth gate via /api/auth/me, login form on 401, Sign Out wired to /api/auth/logout.
 - [x] **Phase 2 (Leads):** Leads CRUD API (POST/PATCH/DELETE /api/leads). Home feed, Pipeline Kanban, New Lead modal, Lead status dropdown, and Delete Lead all wired to real D1. mockLeads removed. Verified end-to-end in browser.
+- [x] **Phase 10 (Polish):** Delete Job button, empty states (Home/Contacts/Jobs), loading spinner, error toasts on all 6 write actions, `Every null null` display fix for Recurring jobs.
 - [ ] **Phase 2:** Hono CRUD routes (Contacts, Leads, Activities, Tasks) + TanStack Query on the client.
 - [ ] **Phase 3:** Jobs recurrence engine (Cron Trigger).
 - [ ] **Phase 4:** Form builder & public submissions.
