@@ -205,6 +205,33 @@ export default function App() {
     showToast(msg);
   };
 
+  const patchLeadField = async (
+    field: 'company' | 'contact' | 'location' | 'value' | 'description',
+    newValue: string
+  ) => {
+    if (!selectedLead) return;
+    const leadId = selectedLead.id;
+    const prevLead = leads.find(l => l.id === leadId);
+    if (!prevLead) return;
+    if (prevLead[field] === newValue) return;
+
+    setSelectedLead({ ...selectedLead, [field]: newValue });
+    setLeads(prev => prev.map(l => l.id === leadId ? { ...l, [field]: newValue } : l));
+
+    try {
+      const res = await fetch(`/api/leads/${leadId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: newValue }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      reportError(`Failed to update ${field}`, err);
+      setSelectedLead(prevLead);
+      setLeads(prev => prev.map(l => l.id === leadId ? prevLead : l));
+    }
+  };
+
   if (user === undefined) {
     return (
       <div className="max-w-md mx-auto h-[100dvh] bg-gray-50 flex items-center justify-center font-sans">
@@ -637,34 +664,60 @@ export default function App() {
             <div className="flex-1 overflow-y-auto p-5 bg-gray-50">
               {drawerTab === 'details' && (
                 <div className="space-y-4">
-                  <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 bg-green-100 text-green-700 rounded-lg"><DollarSign size={20} /></div>
-                      <div>
-                        <div className="text-xs text-gray-500 uppercase font-semibold">Deal Value</div>
-                        <div className="font-bold text-gray-900">{selectedLead.value}</div>
-                      </div>
+                  <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm flex items-center gap-3">
+                    <div className="p-2 bg-green-100 text-green-700 rounded-lg"><DollarSign size={20} /></div>
+                    <div className="flex-1">
+                      <div className="text-xs text-gray-500 uppercase font-semibold mb-0.5">Deal Value</div>
+                      <input
+                        value={selectedLead.value || ''}
+                        onChange={(e) => setSelectedLead({ ...selectedLead, value: e.target.value })}
+                        onBlur={(e) => patchLeadField('value', e.target.value)}
+                        placeholder="$5,000"
+                        className="w-full font-mono font-bold text-gray-900 bg-transparent focus:outline-none focus:bg-gray-50 rounded px-1 -mx-1"
+                      />
                     </div>
                   </div>
                   
                   <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
-                    <div className="p-4 border-b border-gray-50 flex items-center gap-3">
-                      <Phone size={18} className="text-gray-400" />
-                      <span className="text-gray-700 font-medium">+1 (555) 123-4567</span>
+                    <div className="p-4 border-b border-gray-50">
+                      <label className="block text-xs text-gray-500 uppercase font-semibold mb-1">Company</label>
+                      <input
+                        value={selectedLead.company || ''}
+                        onChange={(e) => setSelectedLead({ ...selectedLead, company: e.target.value })}
+                        onBlur={(e) => patchLeadField('company', e.target.value)}
+                        className="w-full font-semibold text-gray-900 bg-transparent focus:outline-none focus:bg-gray-50 rounded px-1 -mx-1"
+                      />
                     </div>
-                    <div className="p-4 border-b border-gray-50 flex items-center gap-3">
-                      <Mail size={18} className="text-gray-400" />
-                      <span className="text-gray-700 font-medium">{selectedLead.contact.toLowerCase().replace(' ', '.')}@example.com</span>
+                    <div className="p-4 border-b border-gray-50">
+                      <label className="block text-xs text-gray-500 uppercase font-semibold mb-1">Contact Name</label>
+                      <input
+                        value={selectedLead.contact || ''}
+                        onChange={(e) => setSelectedLead({ ...selectedLead, contact: e.target.value })}
+                        onBlur={(e) => patchLeadField('contact', e.target.value)}
+                        className="w-full text-gray-700 font-medium bg-transparent focus:outline-none focus:bg-gray-50 rounded px-1 -mx-1"
+                      />
                     </div>
-                    <div className="p-4 flex items-center gap-3">
-                      <MapPin size={18} className="text-gray-400" />
-                      <span className="text-gray-700 font-medium">{selectedLead.location}</span>
+                    <div className="p-4">
+                      <label className="block text-xs text-gray-500 uppercase font-semibold mb-1">Location</label>
+                      <input
+                        value={selectedLead.location || ''}
+                        onChange={(e) => setSelectedLead({ ...selectedLead, location: e.target.value })}
+                        onBlur={(e) => patchLeadField('location', e.target.value)}
+                        placeholder="City, State"
+                        className="w-full text-gray-700 font-medium bg-transparent focus:outline-none focus:bg-gray-50 rounded px-1 -mx-1"
+                      />
                     </div>
                   </div>
 
                   <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
                     <h4 className="text-sm font-semibold text-gray-900 mb-2">Description</h4>
-                    <p className="text-gray-600 text-sm leading-relaxed">{selectedLead.description}</p>
+                    <textarea
+                      value={selectedLead.description || ''}
+                      onChange={(e) => setSelectedLead({ ...selectedLead, description: e.target.value })}
+                      onBlur={(e) => patchLeadField('description', e.target.value)}
+                      placeholder="Details about the lead..."
+                      className="w-full text-gray-600 text-sm leading-relaxed bg-transparent focus:outline-none focus:bg-gray-50 rounded resize-none h-20 px-1 -mx-1"
+                    />
                   </div>
 
                   <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
