@@ -61,6 +61,8 @@ export default function App() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [contactDrawerTab, setContactDrawerTab] = useState<'details' | 'activity'>('details');
+  const [stages, setStages] = useState<string[]>(['New Lead', 'Qualified', 'Proposal', 'Closed Won']);
+  const [stageRows, setStageRows] = useState<{ id: number; name: string; position: number }[]>([]);
 
   const [user, setUser] = useState<{ id: string; name: string; email: string; role: string; tenant_id: string } | null | undefined>(undefined);
   const [loginEmail, setLoginEmail] = useState('demo1@example.test');
@@ -111,6 +113,19 @@ export default function App() {
       .catch(err => console.error("Failed to fetch contacts:", err));
   };
 
+  const loadStages = () => {
+    fetch('/api/pipeline-stages')
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setStageRows(data);
+          setStages(data.map((r: { name: string }) => r.name));
+        }
+      })
+      .catch(err => console.error("Failed to fetch stages:", err));
+  };
+
   const loadActivities = (subjectType: 'lead' | 'contact' | 'job', subjectId: number) => {
     fetch(`/api/activities?subject_type=${subjectType}&subject_id=${subjectId}`)
       .then(async (res) => {
@@ -126,6 +141,7 @@ export default function App() {
       loadJobs();
       loadLeads();
       loadContacts();
+      loadStages();
     }
   }, [user]);
 
@@ -163,7 +179,6 @@ export default function App() {
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [settingsView, setSettingsView] = useState<'main' | 'team' | 'fields' | 'automations' | 'forms' | 'pipeline'>('main');
   
-  const [stages, setStages] = useState<string[]>(['New Lead', 'Qualified', 'Proposal', 'Closed Won']);
   const [newStageName, setNewStageName] = useState('');
   const [selectedForm, setSelectedForm] = useState<string | null>(null);
   
@@ -553,21 +568,55 @@ export default function App() {
                 </div>
                 
                 <div className="bg-white rounded-xl border border-gray-100 shadow-sm divide-y divide-gray-50 mb-4">
-                  {stages.map((stage, i) => (
-                    <div key={i} className="p-4 flex justify-between items-center">
-                      <span className="text-sm font-medium text-gray-800">{stage}</span>
-                      {stages.length > 1 && (
-                        <button onClick={() => setStages(stages.filter((_, idx) => idx !== i))} className="text-xs text-red-500 font-semibold hover:text-red-700">Remove</button>
+                  {stageRows.length === 0 && (
+                    <div className="p-4 text-center text-gray-400 text-sm">No stages yet.</div>
+                  )}
+                  {stageRows.map(row => (
+                    <div key={row.id} className="p-4 flex justify-between items-center">
+                      <span className="text-sm font-medium text-gray-800">{row.name}</span>
+                      {stageRows.length > 1 && (
+                        <button
+                          onClick={async () => {
+                            try {
+                              const res = await fetch(`/api/pipeline-stages/${row.id}`, { method: 'DELETE' });
+                              if (!res.ok) {
+                                const body = await res.json().catch(() => ({}));
+                                showToast(body.error ?? `Failed to remove stage (HTTP ${res.status})`);
+                                return;
+                              }
+                              showToast(`Stage "${row.name}" removed`);
+                              loadStages();
+                            } catch (err) {
+                              reportError('Failed to remove stage', err);
+                            }
+                          }}
+                          className="text-xs text-red-500 font-semibold hover:text-red-700"
+                        >Remove</button>
                       )}
                     </div>
                   ))}
                 </div>
 
-                <form onSubmit={(e) => {
+                <form onSubmit={async (e) => {
                   e.preventDefault();
-                  if (newStageName.trim() && !stages.includes(newStageName.trim())) {
-                    setStages([...stages, newStageName.trim()]);
+                  const name = newStageName.trim();
+                  if (!name) return;
+                  try {
+                    const res = await fetch('/api/pipeline-stages', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ name }),
+                    });
+                    if (!res.ok) {
+                      const body = await res.json().catch(() => ({}));
+                      showToast(body.error ?? `Failed to add stage (HTTP ${res.status})`);
+                      return;
+                    }
                     setNewStageName('');
+                    loadStages();
+                    showToast(`Stage "${name}" added`);
+                  } catch (err) {
+                    reportError('Failed to add stage', err);
                   }
                 }} className="flex gap-2">
                   <input required value={newStageName} onChange={(e) => setNewStageName(e.target.value)} placeholder="New stage name..." className="flex-1 border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 text-sm" />

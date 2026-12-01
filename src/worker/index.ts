@@ -838,4 +838,87 @@ app.delete('/api/contacts/:id', async (c) => {
   }
 })
 
+// ─── Pipeline Stages CRUD (add + delete; rename deferred to M2) ─────────────
+
+app.get('/api/pipeline-stages', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const { results } = await c.env.DB.prepare(
+      'SELECT id, name, position FROM pipeline_stages WHERE tenant_id = ?1 ORDER BY position ASC, id ASC'
+    ).bind(tenant_id).all()
+    return c.json(results ?? [])
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.post('/api/pipeline-stages', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const body = await c.req.json<{ name: string }>()
+    const name = (body.name ?? '').trim()
+    if (!name) return c.json({ error: 'name is required' }, 400)
+
+    const existing = await c.env.DB.prepare(
+      'SELECT id FROM pipeline_stages WHERE tenant_id = ?1 AND name = ?2'
+    ).bind(tenant_id, name).first()
+    if (existing) return c.json({ error: 'stage name already exists' }, 409)
+
+    const maxRow = await c.env.DB.prepare(
+      'SELECT COALESCE(MAX(position), 0) AS max_pos FROM pipeline_stages WHERE tenant_id = ?1'
+    ).bind(tenant_id).first<{ max_pos: number }>()
+    const nextPos = (maxRow?.max_pos ?? 0) + 1
+
+    const result = await c.env.DB.prepare(
+      'INSERT INTO pipeline_stages (tenant_id, name, position) VALUES (?1, ?2, ?3)'
+    ).bind(tenant_id, name, nextPos).run()
+
+    return c.json({ id: result.meta.last_row_id, name, position: nextPos }, 201)
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.delete('/api/pipeline-stages/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const stageId = Number(c.req.param('id'))
+    if (!Number.isFinite(stageId)) return c.json({ error: 'invalid id' }, 400)
+
+    const stage = await c.env.DB.prepare(
+      'SELECT id, name FROM pipeline_stages WHERE tenant_id = ?1 AND id = ?2'
+    ).bind(tenant_id, stageId).first<{ id: number; name: string }>()
+    if (!stage) return c.json({ error: 'not found' }, 404)
+
+    const countRow = await c.env.DB.prepare(
+      'SELECT COUNT(*) AS n FROM pipeline_stages WHERE tenant_id = ?1'
+    ).bind(tenant_id).first<{ n: number }>()
+    if ((countRow?.n ?? 0) <= 1) {
+      return c.json({ error: 'cannot delete the last pipeline stage' }, 409)
+    }
+
+    const leadCount = await c.env.DB.prepare(
+      'SELECT COUNT(*) AS n FROM leads WHERE tenant_id = ?1 AND status = ?2'
+    ).bind(tenant_id, stage.name).first<{ n: number }>()
+    const n = leadCount?.n ?? 0
+    if (n > 0) {
+      return c.json({
+        error: `${n} lead(s) still in "${stage.name}" — move them first`,
+        count: n,
+      }, 409)
+    }
+
+    await c.env.DB.prepare(
+      'DELETE FROM pipeline_stages WHERE tenant_id = ?1 AND id = ?2'
+    ).bind(tenant_id, stageId).run()
+
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
 export default app
