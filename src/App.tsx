@@ -16,12 +16,6 @@ interface Lead {
   description: string;
 }
 
-const mockLeads: Lead[] = [
-  { id: 1, company: 'Sparkle Cleaning Co.', contact: 'Sarah Jenkins', location: 'Austin, TX', value: '$1,200/mo', status: 'New Lead', description: 'Looking for weekly commercial cleaning for a 5,000 sq ft office space.' },
-  { id: 2, company: 'Modern Design Studio', contact: 'David Chen', location: 'Seattle, WA', value: '$8,500', status: 'Qualified', description: 'Full interior renovation for a new downtown office. Needs quote by Friday.' },
-  { id: 3, company: 'Elite Renovations', contact: 'Mike Ross', location: 'Denver, CO', value: '$15,000', status: 'Proposal', description: 'Kitchen and bathroom remodel. Follow up on contract status.' },
-];
-
 interface Job {
   id: number;
   title: string;
@@ -36,7 +30,7 @@ interface Job {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('home');
-  const [leads, setLeads] = useState<Lead[]>(mockLeads);
+  const [leads, setLeads] = useState<Lead[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
 
   const [user, setUser] = useState<{ id: string; name: string; email: string; role: string; tenant_id: string } | null | undefined>(undefined);
@@ -68,8 +62,21 @@ export default function App() {
       .catch(() => setUser(null));
   }, []);
 
+  const loadLeads = () => {
+    fetch('/api/leads')
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) setLeads(data);
+      })
+      .catch(err => console.error("Failed to fetch leads:", err));
+  };
+
   useEffect(() => {
-    if (user) loadJobs();
+    if (user) {
+      loadJobs();
+      loadLeads();
+    }
   }, [user]);
 
   const handleLogin = async (e: FormEvent) => {
@@ -559,7 +566,45 @@ export default function App() {
                     <p className="text-gray-600 text-sm leading-relaxed">{selectedLead.description}</p>
                   </div>
 
-                  <button className="w-full py-3 bg-white border border-red-200 text-red-600 font-semibold rounded-xl flex items-center justify-center gap-2 hover:bg-red-50 transition">
+                  <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
+                    <h4 className="text-sm font-semibold text-gray-900 mb-2">Status</h4>
+                    <select
+                      value={selectedLead.status}
+                      onChange={async (e) => {
+                        const next = e.target.value;
+                        const prev = selectedLead;
+                        setSelectedLead({ ...prev, status: next });
+                        setLeads(leads.map(l => l.id === prev.id ? { ...l, status: next } : l));
+                        try {
+                          const res = await fetch(`/api/leads/${prev.id}`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ status: next }),
+                          });
+                          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        } catch (err) {
+                          console.error('Failed to update lead status:', err);
+                          setSelectedLead(prev);
+                          setLeads(leads.map(l => l.id === prev.id ? prev : l));
+                        }
+                      }}
+                      className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white text-sm"
+                    >
+                      {stages.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </div>
+
+                  <button onClick={async () => {
+                    if (!selectedLead) return;
+                    try {
+                      const res = await fetch(`/api/leads/${selectedLead.id}`, { method: 'DELETE' });
+                      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                      setLeads(leads.filter(l => l.id !== selectedLead.id));
+                      setSelectedLead(null);
+                    } catch (err) {
+                      console.error('Failed to delete lead:', err);
+                    }
+                  }} className="w-full py-3 bg-white border border-red-200 text-red-600 font-semibold rounded-xl flex items-center justify-center gap-2 hover:bg-red-50 transition">
                     <Trash2 size={18} /> Delete Lead
                   </button>
                 </div>
@@ -614,12 +659,22 @@ export default function App() {
               <button onClick={() => setShowLeadModal(false)} className="p-2 bg-gray-100 rounded-full text-gray-600"><X size={20} /></button>
             </div>
             
-            <form className="flex flex-col gap-4 flex-1" onSubmit={(e) => {
+            <form className="flex flex-col gap-4 flex-1" onSubmit={async (e) => {
               e.preventDefault();
-              const newLead: Lead = { ...formData, id: Date.now() };
-              setLeads([newLead, ...leads]);
-              setShowLeadModal(false);
-              setFormData({ company: '', contact: '', location: '', value: '', status: 'New Lead', description: '' });
+              try {
+                const res = await fetch('/api/leads', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(formData),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const created = await res.json();
+                setLeads([created, ...leads]);
+                setShowLeadModal(false);
+                setFormData({ company: '', contact: '', location: '', value: '', status: 'New Lead', description: '' });
+              } catch (err) {
+                console.error('Failed to create lead:', err);
+              }
             }}>
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Company</label>

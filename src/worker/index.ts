@@ -487,4 +487,105 @@ app.patch('/api/jobs/:id/tasks/:taskId', async (c) => {
   }
 })
 
+// ─── Leads CRUD (tenant-scoped via session) ─────────────────────────────────
+
+const LEAD_UPDATABLE = new Set([
+  'company', 'contact', 'location', 'value', 'status', 'description',
+])
+
+app.post('/api/leads', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const body = await c.req.json<{
+      company: string
+      contact: string
+      location?: string
+      value?: string
+      status?: string
+      description?: string
+    }>()
+
+    if (!body.company || !body.contact) {
+      return c.json({ error: 'company and contact are required' }, 400)
+    }
+
+    const status = body.status ?? 'New Lead'
+    const result = await c.env.DB.prepare(
+      `INSERT INTO leads (tenant_id, company, contact, location, value, status, description)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+    ).bind(
+      tenant_id,
+      body.company,
+      body.contact,
+      body.location ?? null,
+      body.value ?? null,
+      status,
+      body.description ?? null
+    ).run()
+
+    return c.json({
+      id: result.meta.last_row_id,
+      tenant_id,
+      company: body.company,
+      contact: body.contact,
+      location: body.location ?? null,
+      value: body.value ?? null,
+      status,
+      description: body.description ?? null,
+    }, 201)
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.patch('/api/leads/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const leadId = Number(c.req.param('id'))
+    if (!Number.isFinite(leadId)) return c.json({ error: 'invalid id' }, 400)
+
+    const body = await c.req.json<Record<string, unknown>>()
+    const fields: string[] = []
+    const values: unknown[] = []
+    let i = 1
+    for (const [k, v] of Object.entries(body)) {
+      if (v === undefined) continue
+      if (!LEAD_UPDATABLE.has(k)) return c.json({ error: `field "${k}" not updatable` }, 400)
+      fields.push(`${k} = ?${i++}`)
+      values.push(v)
+    }
+    if (fields.length === 0) return c.json({ error: 'no fields to update' }, 400)
+
+    values.push(tenant_id, leadId)
+    const result = await c.env.DB.prepare(
+      `UPDATE leads SET ${fields.join(', ')} WHERE tenant_id = ?${i++} AND id = ?${i++}`
+    ).bind(...values).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.delete('/api/leads/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const leadId = Number(c.req.param('id'))
+    if (!Number.isFinite(leadId)) return c.json({ error: 'invalid id' }, 400)
+
+    const result = await c.env.DB.prepare(
+      'DELETE FROM leads WHERE tenant_id = ?1 AND id = ?2'
+    ).bind(tenant_id, leadId).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
 export default app
