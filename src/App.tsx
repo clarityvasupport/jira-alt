@@ -54,6 +54,23 @@ interface Activity {
   occurred_at: string;
 }
 
+interface FormField {
+  name: string;
+  label: string;
+  type: 'text' | 'textarea' | 'number' | 'select';
+  required?: boolean;
+  options?: string[];
+}
+
+interface Form {
+  id: number;
+  name: string;
+  description: string | null;
+  fields: FormField[];
+  active: number;
+  created_at?: string;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -63,6 +80,7 @@ export default function App() {
   const [contactDrawerTab, setContactDrawerTab] = useState<'details' | 'activity'>('details');
   const [stages, setStages] = useState<string[]>(['New Lead', 'Qualified', 'Proposal', 'Closed Won']);
   const [stageRows, setStageRows] = useState<{ id: number; name: string; position: number }[]>([]);
+  const [forms, setForms] = useState<Form[]>([]);
 
   const [user, setUser] = useState<{ id: string; name: string; email: string; role: string; tenant_id: string } | null | undefined>(undefined);
   const [loginEmail, setLoginEmail] = useState('demo1@example.test');
@@ -126,6 +144,16 @@ export default function App() {
       .catch(err => console.error("Failed to fetch stages:", err));
   };
 
+  const loadForms = () => {
+    fetch('/api/forms')
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) setForms(data);
+      })
+      .catch(err => console.error("Failed to fetch forms:", err));
+  };
+
   const loadActivities = (subjectType: 'lead' | 'contact' | 'job', subjectId: number) => {
     fetch(`/api/activities?subject_type=${subjectType}&subject_id=${subjectId}`)
       .then(async (res) => {
@@ -142,6 +170,7 @@ export default function App() {
       loadLeads();
       loadContacts();
       loadStages();
+      loadForms();
     }
   }, [user]);
 
@@ -181,6 +210,10 @@ export default function App() {
   
   const [newStageName, setNewStageName] = useState('');
   const [selectedForm, setSelectedForm] = useState<string | null>(null);
+  const [showFormBuilder, setShowFormBuilder] = useState(false);
+  const [builderName, setBuilderName] = useState('');
+  const [builderDescription, setBuilderDescription] = useState('');
+  const [builderFields, setBuilderFields] = useState<FormField[]>([]);
   
   // Mock Automations State
   const [automations, setAutomations] = useState([
@@ -543,15 +576,35 @@ export default function App() {
             {settingsView === 'forms' && (
               <div className="space-y-4 animate-in slide-in-from-right-4 fade-in duration-200">
                 <button onClick={() => setSettingsView('main')} className="text-sm font-semibold text-indigo-600 mb-2 flex items-center gap-1">&larr; Back</button>
-                <div className="mb-4">
-                  <h2 className="text-xl font-bold text-gray-900">Client Forms</h2>
-                  <p className="text-xs text-gray-500">Intake forms and checklists</p>
+                <div className="flex justify-between items-end mb-4">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-900">Client Forms</h2>
+                    <p className="text-xs text-gray-500">{forms.length} form{forms.length === 1 ? '' : 's'}</p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setBuilderName('');
+                      setBuilderDescription('');
+                      setBuilderFields([{ name: '', label: '', type: 'text', required: false }]);
+                      setShowFormBuilder(true);
+                    }}
+                    className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-semibold"
+                  >+ New Form</button>
                 </div>
                 <div className="bg-white rounded-xl border border-gray-100 shadow-sm divide-y divide-gray-50">
-                  {['New Client Intake', 'Post-Job Satisfaction Survey', 'Site Visit Checklist'].map((formName, i) => (
-                    <div key={i} className="p-4 flex justify-between items-center cursor-pointer hover:bg-gray-50" onClick={() => setSelectedForm(formName)}>
-                      <span className="text-sm font-medium text-gray-800">{formName}</span>
-                      <span className="text-xs text-indigo-600 font-semibold">Fill &rarr;</span>
+                  {forms.length === 0 && (
+                    <div className="p-6 text-center text-gray-400 text-sm">No forms yet. Tap + New Form to create one.</div>
+                  )}
+                  {forms.map(form => (
+                    <div key={form.id} className="p-4 flex justify-between items-center">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-gray-800 truncate">{form.name}</div>
+                        <div className="text-xs text-gray-500 truncate">
+                          {form.fields.length} field{form.fields.length === 1 ? '' : 's'}
+                          {form.description ? ` · ${form.description}` : ''}
+                        </div>
+                      </div>
+                      <button onClick={() => setSelectedForm(form.name)} className="text-xs text-indigo-600 font-semibold flex-shrink-0">Fill &rarr;</button>
                     </div>
                   ))}
                 </div>
@@ -1550,6 +1603,109 @@ export default function App() {
               )}
               <div className="mt-auto pt-4 pb-safe">
                 <button type="submit" className="w-full bg-indigo-600 text-white font-bold py-4 rounded-xl shadow-lg hover:bg-indigo-700">Create Job</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+            {/* FORM BUILDER MODAL */}
+      {showFormBuilder && (
+        <div className="absolute inset-0 bg-black/40 z-50 flex flex-col justify-end" onClick={() => setShowFormBuilder(false)}>
+          <div className="bg-white rounded-t-2xl p-5 h-[90%] overflow-y-auto flex flex-col shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-6">
+              <h2 className="text-xl font-bold text-gray-900">New Form</h2>
+              <button onClick={() => setShowFormBuilder(false)} className="p-2 bg-gray-100 rounded-full text-gray-600"><X size={20} /></button>
+            </div>
+            <form className="flex flex-col gap-4 flex-1" onSubmit={async (e) => {
+              e.preventDefault();
+              const cleanFields = builderFields
+                .map(f => {
+                  const base: FormField = {
+                    name: f.name.trim(),
+                    label: f.label.trim(),
+                    type: f.type,
+                    required: !!f.required,
+                  };
+                  if (f.type === 'select' && f.options) {
+                    base.options = f.options.map(o => o.trim()).filter(Boolean);
+                  }
+                  return base;
+                })
+                .filter(f => f.name && f.label);
+              if (cleanFields.length === 0) {
+                showToast('Add at least one field with name and label');
+                return;
+              }
+              try {
+                const res = await fetch('/api/forms', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ name: builderName, description: builderDescription || null, fields: cleanFields }),
+                });
+                if (!res.ok) {
+                  const b = await res.json().catch(() => ({}));
+                  showToast(b.error ?? `Failed to create form (HTTP ${res.status})`);
+                  return;
+                }
+                const created = await res.json();
+                setForms([created, ...forms]);
+                setShowFormBuilder(false);
+                showToast('Form created');
+              } catch (err) {
+                reportError('Failed to create form', err);
+              }
+            }}>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Form Name</label>
+                <input required value={builderName} onChange={e => setBuilderName(e.target.value)} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="e.g. New Client Intake" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Description <span className="text-gray-400 normal-case font-normal">(optional)</span></label>
+                <input value={builderDescription} onChange={e => setBuilderDescription(e.target.value)} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="Short note for users" />
+              </div>
+
+              <div>
+                <div className="flex justify-between items-center mb-2">
+                  <label className="block text-xs font-semibold text-gray-500 uppercase">Fields</label>
+                  <button type="button" onClick={() => setBuilderFields([...builderFields, { name: '', label: '', type: 'text', required: false }])} className="text-xs text-indigo-600 font-semibold">+ Add field</button>
+                </div>
+                <div className="space-y-3">
+                  {builderFields.length === 0 && (
+                    <div className="text-xs text-gray-400 text-center py-3 border border-dashed border-gray-200 rounded-xl">No fields yet. Tap + Add field.</div>
+                  )}
+                  {builderFields.map((f, idx) => (
+                    <div key={idx} className="bg-gray-50 rounded-xl p-3 space-y-2 border border-gray-100">
+                      <div className="flex justify-between items-center">
+                        <span className="text-xs font-semibold text-gray-500">Field #{idx + 1}</span>
+                        <button type="button" onClick={() => setBuilderFields(builderFields.filter((_, i) => i !== idx))} className="text-xs text-red-500 font-semibold">Remove</button>
+                      </div>
+                      <div className="flex gap-2">
+                        <input value={f.name} onChange={e => { const next = [...builderFields]; next[idx] = { ...f, name: e.target.value }; setBuilderFields(next); }} placeholder="name (e.g. company)" className="flex-1 border border-gray-200 rounded-lg p-2 text-sm bg-white" />
+                        <input value={f.label} onChange={e => { const next = [...builderFields]; next[idx] = { ...f, label: e.target.value }; setBuilderFields(next); }} placeholder="Label" className="flex-1 border border-gray-200 rounded-lg p-2 text-sm bg-white" />
+                      </div>
+                      <div className="flex gap-2 items-center">
+                        <select value={f.type} onChange={e => { const next = [...builderFields]; next[idx] = { ...f, type: e.target.value as FormField['type'] }; setBuilderFields(next); }} className="flex-1 border border-gray-200 rounded-lg p-2 text-sm bg-white">
+                          <option value="text">Text</option>
+                          <option value="textarea">Long text</option>
+                          <option value="number">Number</option>
+                          <option value="select">Dropdown</option>
+                        </select>
+                        <label className="flex items-center gap-1 text-xs text-gray-600">
+                          <input type="checkbox" checked={!!f.required} onChange={e => { const next = [...builderFields]; next[idx] = { ...f, required: e.target.checked }; setBuilderFields(next); }} />
+                          Required
+                        </label>
+                      </div>
+                      {f.type === 'select' && (
+                        <input value={(f.options ?? []).join(', ')} onChange={e => { const next = [...builderFields]; next[idx] = { ...f, options: e.target.value.split(',').map(s => s.trim()) }; setBuilderFields(next); }} placeholder="Options, comma-separated" className="w-full border border-gray-200 rounded-lg p-2 text-sm bg-white" />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-auto pt-4 pb-safe">
+                <button type="submit" className="w-full bg-indigo-600 text-white font-bold py-4 rounded-xl shadow-lg hover:bg-indigo-700">Create Form</button>
               </div>
             </form>
           </div>
