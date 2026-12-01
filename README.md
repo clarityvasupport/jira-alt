@@ -82,6 +82,7 @@ The Frontend UI shell is **visually complete** with realistic mock data. Phase 0
 - [x] **Phase 10 (Polish):** Delete Job button, empty states (Home/Contacts/Jobs), loading spinner, error toasts on all 6 write actions, `Every null null` display fix for Recurring jobs.
 - [x] **Phase 11 (Recurrence):** Completing a Recurring job auto-spawns the next occurrence (same title/client/cadence, tasks reset to incomplete, status Pending). Returns `spawnedJobId`; UI toasts and refetches. One-time jobs unaffected.
 - [x] **Phase 12 (Activities + Filter):** `/api/activities` GET (tenant+subject scoped) and POST (with `user_id`). Lead drawer Activity tab wired — load on tab open, Add Note modal, timeline with user name + timestamp. Jobs tab `All Jobs / Recurring` toggle now filters.
+- [x] **Phase 13 (Job Activities):** Job drawer now has Details / Activity tabs. Activity reuses `/api/activities` with `subject_type=job`. `loadActivities` generalized to `(subjectType, subjectId)`. Tab resets on job change.
 - [ ] **Phase 2:** Hono CRUD routes (Contacts, Leads, Activities, Tasks) + TanStack Query on the client.
 - [ ] **Phase 3:** Jobs recurrence engine (Cron Trigger).
 - [ ] **Phase 4:** Form builder & public submissions.
