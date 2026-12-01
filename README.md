@@ -84,6 +84,7 @@ The Frontend UI shell is **visually complete** with realistic mock data. Phase 0
 - [x] **Phase 12 (Activities + Filter):** `/api/activities` GET (tenant+subject scoped) and POST (with `user_id`). Lead drawer Activity tab wired — load on tab open, Add Note modal, timeline with user name + timestamp. Jobs tab `All Jobs / Recurring` toggle now filters.
 - [x] **Phase 13 (Job Activities):** Job drawer now has Details / Activity tabs. Activity reuses `/api/activities` with `subject_type=job`. `loadActivities` generalized to `(subjectType, subjectId)`. Tab resets on job change.
 - [x] **Phase 14 (Contacts):** `contacts` table wired (GET/POST/PATCH/DELETE `/api/contacts`). Contacts tab now reads contacts (not leads). New Contact modal POSTs. Contact detail drawer with Details + Activity tabs (reuses `/api/activities`, `subject_type=contact`). Delete Contact wired.
+- [x] **Phase 15 (Lead→Contact Link):** Migration 0005 adds nullable `leads.contact_id`. POST/PATCH validate `contact_id` in tenant. New Lead modal has optional contact picker. Lead drawer shows linked contact card (View) or "Create contact from this lead" button (converts free-text name → contacts row → PATCHes lead). Legacy leads unaffected.
 - [ ] **Phase 2:** Hono CRUD routes (Contacts, Leads, Activities, Tasks) + TanStack Query on the client.
 - [ ] **Phase 3:** Jobs recurrence engine (Cron Trigger).
 - [ ] **Phase 4:** Form builder & public submissions.

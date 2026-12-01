@@ -535,7 +535,7 @@ app.patch('/api/jobs/:id/tasks/:taskId', async (c) => {
 // ─── Leads CRUD (tenant-scoped via session) ─────────────────────────────────
 
 const LEAD_UPDATABLE = new Set([
-  'company', 'contact', 'location', 'value', 'status', 'description',
+  'company', 'contact', 'location', 'value', 'status', 'description', 'contact_id',
 ])
 
 app.post('/api/leads', async (c) => {
@@ -548,16 +548,24 @@ app.post('/api/leads', async (c) => {
       value?: string
       status?: string
       description?: string
+      contact_id?: number | null
     }>()
 
     if (!body.company || !body.contact) {
       return c.json({ error: 'company and contact are required' }, 400)
     }
 
+    if (body.contact_id != null) {
+      const linked = await c.env.DB.prepare(
+        'SELECT id FROM contacts WHERE tenant_id = ?1 AND id = ?2'
+      ).bind(tenant_id, body.contact_id).first()
+      if (!linked) return c.json({ error: 'contact_id not found in tenant' }, 400)
+    }
+
     const status = body.status ?? 'New Lead'
     const result = await c.env.DB.prepare(
-      `INSERT INTO leads (tenant_id, company, contact, location, value, status, description)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+      `INSERT INTO leads (tenant_id, company, contact, location, value, status, description, contact_id)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
     ).bind(
       tenant_id,
       body.company,
@@ -565,7 +573,8 @@ app.post('/api/leads', async (c) => {
       body.location ?? null,
       body.value ?? null,
       status,
-      body.description ?? null
+      body.description ?? null,
+      body.contact_id ?? null
     ).run()
 
     return c.json({
@@ -577,6 +586,7 @@ app.post('/api/leads', async (c) => {
       value: body.value ?? null,
       status,
       description: body.description ?? null,
+      contact_id: body.contact_id ?? null,
     }, 201)
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
@@ -601,6 +611,13 @@ app.patch('/api/leads/:id', async (c) => {
       values.push(v)
     }
     if (fields.length === 0) return c.json({ error: 'no fields to update' }, 400)
+
+    if (body.contact_id != null) {
+      const linked = await c.env.DB.prepare(
+        'SELECT id FROM contacts WHERE tenant_id = ?1 AND id = ?2'
+      ).bind(tenant_id, body.contact_id).first()
+      if (!linked) return c.json({ error: 'contact_id not found in tenant' }, 400)
+    }
 
     values.push(tenant_id, leadId)
     const result = await c.env.DB.prepare(

@@ -14,6 +14,7 @@ interface Lead {
   value: string;
   status: string;
   description: string;
+  contact_id?: number | null;
 }
 
 interface Job {
@@ -179,7 +180,7 @@ export default function App() {
   const [drawerTab, setDrawerTab] = useState<'details' | 'activity' | 'jobs'>('details');
   
   // Form State
-  const [formData, setFormData] = useState({ company: '', contact: '', location: '', value: '', status: 'New Lead', description: '' });
+  const [formData, setFormData] = useState({ company: '', contact: '', location: '', value: '', status: 'New Lead', description: '', contact_id: null as number | null });
   
   // New Modals State
   const [showContactModal, setShowContactModal] = useState(false);
@@ -667,6 +668,68 @@ export default function App() {
                   </div>
 
                   <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
+                    <h4 className="text-sm font-semibold text-gray-900 mb-2">Contact</h4>
+                    {selectedLead.contact_id ? (
+                      (() => {
+                        const linked = contacts.find(c => c.id === selectedLead.contact_id);
+                        return linked ? (
+                          <div className="flex items-center justify-between gap-3">
+                            <div>
+                              <div className="font-semibold text-gray-900 text-sm">
+                                {linked.first_name}{linked.last_name ? ` ${linked.last_name}` : ''}
+                              </div>
+                              <div className="text-xs text-gray-500">{linked.company ?? linked.email ?? '—'}</div>
+                            </div>
+                            <button
+                              onClick={() => { setSelectedLead(null); setSelectedContact(linked); setContactDrawerTab('details'); setShowAddNote(false); setNoteText(''); }}
+                              className="px-3 py-1.5 bg-indigo-50 text-indigo-700 text-xs font-semibold rounded-lg hover:bg-indigo-100"
+                            >View</button>
+                          </div>
+                        ) : (
+                          <div className="text-xs text-gray-400">Linked contact not loaded.</div>
+                        );
+                      })()
+                    ) : (
+                      <>
+                        <p className="text-xs text-gray-500 mb-3">This lead has a free-text contact name only. Convert to a real contact record?</p>
+                        <button
+                          onClick={async () => {
+                            if (!selectedLead) return;
+                            const parts = selectedLead.contact.trim().split(/\s+/);
+                            const first_name = parts[0] || 'Unknown';
+                            const last_name = parts.length > 1 ? parts.slice(1).join(' ') : null;
+                            try {
+                              const cRes = await fetch('/api/contacts', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ first_name, last_name, company: selectedLead.company }),
+                              });
+                              if (!cRes.ok) throw new Error(`contact HTTP ${cRes.status}`);
+                              const newContact = await cRes.json();
+                              setContacts([newContact, ...contacts]);
+
+                              const lRes = await fetch(`/api/leads/${selectedLead.id}`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ contact_id: newContact.id }),
+                              });
+                              if (!lRes.ok) throw new Error(`lead HTTP ${lRes.status}`);
+
+                              const updatedLead = { ...selectedLead, contact_id: newContact.id };
+                              setLeads(leads.map(l => l.id === selectedLead.id ? updatedLead : l));
+                              setSelectedLead(updatedLead);
+                              showToast('Contact created and linked');
+                            } catch (err) {
+                              reportError('Failed to create contact', err);
+                            }
+                          }}
+                          className="w-full py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700"
+                        >Create contact from this lead</button>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
                     <h4 className="text-sm font-semibold text-gray-900 mb-2">Status</h4>
                     <select
                       value={selectedLead.status}
@@ -817,7 +880,7 @@ export default function App() {
                 const created = await res.json();
                 setLeads([created, ...leads]);
                 setShowLeadModal(false);
-                setFormData({ company: '', contact: '', location: '', value: '', status: 'New Lead', description: '' });
+                setFormData({ company: '', contact: '', location: '', value: '', status: 'New Lead', description: '', contact_id: null });
               } catch (err) {
                 reportError('Failed to create lead', err);
               }
@@ -829,6 +892,23 @@ export default function App() {
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Contact Name</label>
                 <input required value={formData.contact} onChange={e => setFormData({...formData, contact: e.target.value})} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="e.g. John Doe" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">
+                  Link to Existing Contact <span className="text-gray-400 normal-case font-normal">(optional)</span>
+                </label>
+                <select
+                  value={formData.contact_id ?? ''}
+                  onChange={e => setFormData({...formData, contact_id: e.target.value ? Number(e.target.value) : null })}
+                  className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                >
+                  <option value="">— None —</option>
+                  {contacts.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.first_name}{c.last_name ? ` ${c.last_name}` : ''}{c.company ? ` · ${c.company}` : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="flex gap-4">
                 <div className="flex-1">
