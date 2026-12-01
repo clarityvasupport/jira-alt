@@ -573,7 +573,37 @@ export default function App() {
                   )}
                   {stageRows.map(row => (
                     <div key={row.id} className="p-4 flex justify-between items-center">
-                      <span className="text-sm font-medium text-gray-800">{row.name}</span>
+                      <input
+                        key={row.name}
+                        defaultValue={row.name}
+                        onBlur={async (e) => {
+                          const next = e.target.value.trim();
+                          if (!next || next === row.name) {
+                            e.target.value = row.name;
+                            return;
+                          }
+                          try {
+                            const res = await fetch(`/api/pipeline-stages/${row.id}`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ name: next }),
+                            });
+                            if (!res.ok) {
+                              const body = await res.json().catch(() => ({}));
+                              showToast(body.error ?? `Failed to rename (HTTP ${res.status})`);
+                              e.target.value = row.name;
+                              return;
+                            }
+                            showToast(`Stage renamed to "${next}"`);
+                            loadStages();
+                            loadLeads();
+                          } catch (err) {
+                            reportError('Failed to rename stage', err);
+                            e.target.value = row.name;
+                          }
+                        }}
+                        className="text-sm font-medium text-gray-800 bg-transparent focus:outline-none focus:bg-gray-50 rounded px-1 -mx-1 flex-1"
+                      />
                       {stageRows.length > 1 && (
                         <button
                           onClick={async () => {

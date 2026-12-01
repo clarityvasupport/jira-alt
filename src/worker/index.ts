@@ -921,4 +921,44 @@ app.delete('/api/pipeline-stages/:id', async (c) => {
   }
 })
 
+app.patch('/api/pipeline-stages/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const stageId = Number(c.req.param('id'))
+    if (!Number.isFinite(stageId)) return c.json({ error: 'invalid id' }, 400)
+
+    const body = await c.req.json<{ name: string }>()
+    const newName = (body.name ?? '').trim()
+    if (!newName) return c.json({ error: 'name is required' }, 400)
+
+    const stage = await c.env.DB.prepare(
+      'SELECT id, name FROM pipeline_stages WHERE tenant_id = ?1 AND id = ?2'
+    ).bind(tenant_id, stageId).first<{ id: number; name: string }>()
+    if (!stage) return c.json({ error: 'not found' }, 404)
+
+    if (stage.name === newName) return c.json({ ok: true, renamed: false })
+
+    const dup = await c.env.DB.prepare(
+      'SELECT id FROM pipeline_stages WHERE tenant_id = ?1 AND name = ?2 AND id != ?3'
+    ).bind(tenant_id, newName, stageId).first()
+    if (dup) return c.json({ error: 'stage name already exists' }, 409)
+
+    // Coordinated rename: leads.status stores stage NAME, so both writes must
+    // land together. DB.batch() runs them in a single transaction.
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        'UPDATE leads SET status = ?1 WHERE tenant_id = ?2 AND status = ?3'
+      ).bind(newName, tenant_id, stage.name),
+      c.env.DB.prepare(
+        'UPDATE pipeline_stages SET name = ?1 WHERE tenant_id = ?2 AND id = ?3'
+      ).bind(newName, tenant_id, stageId),
+    ])
+
+    return c.json({ ok: true, renamed: true, old: stage.name, new: newName })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
 export default app
