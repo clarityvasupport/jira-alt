@@ -28,6 +28,17 @@ interface Job {
   tasks: { id: number; title: string; completed: boolean }[];
 }
 
+interface Activity {
+  id: number;
+  subject_type: 'lead' | 'contact' | 'job';
+  subject_id: number;
+  type: string;
+  body: string | null;
+  user_id: string | null;
+  user_name: string | null;
+  occurred_at: string;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -70,6 +81,16 @@ export default function App() {
         if (Array.isArray(data)) setLeads(data);
       })
       .catch(err => console.error("Failed to fetch leads:", err));
+  };
+
+  const loadActivities = (leadId: number) => {
+    fetch(`/api/activities?subject_type=lead&subject_id=${leadId}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) setActivities(data);
+      })
+      .catch(err => reportError('Failed to load activities', err));
   };
 
   useEffect(() => {
@@ -138,6 +159,11 @@ export default function App() {
   
   const [showJobModal, setShowJobModal] = useState(false);
   const [jobData, setJobData] = useState({ title: '', client: '', type: 'One-time' as 'One-time' | 'Recurring', frequency: 'Weeks', interval: 1 });
+
+  const [jobFilter, setJobFilter] = useState<'all' | 'recurring'>('all');
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [showAddNote, setShowAddNote] = useState(false);
+  const [noteText, setNoteText] = useState('');
 
   const [toast, setToast] = useState<string | null>(null);
   const showToast = (msg: string) => {
@@ -314,17 +340,23 @@ export default function App() {
         {activeTab === 'jobs' && (
           <div className="p-4 h-full overflow-y-auto">
             <div className="flex gap-2 mb-4">
-              <button className="flex-1 bg-indigo-600 text-white py-2 rounded-lg text-sm font-medium shadow-sm">All Jobs</button>
-              <button className="flex-1 bg-white text-gray-600 border border-gray-200 py-2 rounded-lg text-sm font-medium">Recurring</button>
+              <button
+                onClick={() => setJobFilter('all')}
+                className={`flex-1 py-2 rounded-lg text-sm font-medium ${jobFilter === 'all' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-gray-600 border border-gray-200'}`}
+              >All Jobs</button>
+              <button
+                onClick={() => setJobFilter('recurring')}
+                className={`flex-1 py-2 rounded-lg text-sm font-medium ${jobFilter === 'recurring' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-gray-600 border border-gray-200'}`}
+              >Recurring</button>
             </div>
 
             <div className="space-y-3">
-              {jobs.length === 0 && (
+              {jobs.filter(j => jobFilter === 'all' || j.type === 'Recurring').length === 0 && (
                 <div className="text-center py-12 text-gray-400 text-sm">
-                  No jobs yet. Tap the + button to create one.
+                  {jobFilter === 'recurring' ? 'No recurring jobs.' : 'No jobs yet. Tap the + button to create one.'}
                 </div>
               )}
-              {jobs.map(job => (
+              {jobs.filter(j => jobFilter === 'all' || j.type === 'Recurring').map(job => (
                 <div key={job.id} onClick={() => setSelectedJob(job)} className="bg-white rounded-xl border border-gray-100 p-4 shadow-sm cursor-pointer hover:border-indigo-300 transition">
                   <div className="flex justify-between items-center mb-1">
                     <h3 className="font-bold text-gray-900">{job.title}</h3>
@@ -553,7 +585,13 @@ export default function App() {
               {['details', 'activity', 'jobs'].map(tab => (
                 <button 
                   key={tab}
-                  onClick={() => setDrawerTab(tab as 'details' | 'activity' | 'jobs')}
+                  onClick={() => {
+                    setDrawerTab(tab as 'details' | 'activity' | 'jobs');
+                    if (tab === 'activity' && selectedLead) {
+                      setActivities([]);
+                      loadActivities(selectedLead.id);
+                    }
+                  }}
                   className={`flex-1 py-3 text-sm font-semibold capitalize border-b-2 transition ${drawerTab === tab ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500'}`}
                 >
                   {tab}
@@ -641,21 +679,67 @@ export default function App() {
 
               {drawerTab === 'activity' && (
                 <div className="space-y-4">
-                  <button className="w-full py-3 bg-indigo-50 text-indigo-700 font-semibold rounded-xl border border-indigo-100 mb-4">
-                    + Add Note
-                  </button>
-                  <div className="relative border-l-2 border-gray-200 ml-3 space-y-6 pb-4">
-                    <div className="relative pl-6">
-                      <div className="absolute -left-[9px] top-1 w-4 h-4 bg-indigo-600 border-4 border-white rounded-full"></div>
-                      <div className="text-xs text-gray-400 font-medium mb-1">Today, 10:30 AM</div>
-                      <div className="bg-white p-3 rounded-lg border border-gray-100 shadow-sm text-sm text-gray-700">Status updated to <strong className="text-indigo-600">{selectedLead.status}</strong>.</div>
+                  {showAddNote ? (
+                    <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-3 space-y-2">
+                      <textarea
+                        value={noteText}
+                        onChange={e => setNoteText(e.target.value)}
+                        placeholder="What happened?"
+                        className="w-full border border-gray-200 rounded-lg p-2 text-sm h-20 resize-none focus:outline-none focus:border-indigo-500"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => { setShowAddNote(false); setNoteText(''); }}
+                          className="flex-1 py-2 bg-gray-100 text-gray-700 text-sm font-semibold rounded-lg"
+                        >Cancel</button>
+                        <button
+                          onClick={async () => {
+                            if (!noteText.trim() || !selectedLead) return;
+                            try {
+                              const res = await fetch('/api/activities', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ subject_type: 'lead', subject_id: selectedLead.id, type: 'note', body: noteText.trim() }),
+                              });
+                              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                              const created = await res.json();
+                              setActivities([created, ...activities]);
+                              setNoteText('');
+                              setShowAddNote(false);
+                            } catch (err) {
+                              reportError('Failed to save note', err);
+                            }
+                          }}
+                          className="flex-1 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700"
+                        >Save Note</button>
+                      </div>
                     </div>
-                    <div className="relative pl-6">
-                      <div className="absolute -left-[9px] top-1 w-4 h-4 bg-gray-300 border-4 border-white rounded-full"></div>
-                      <div className="text-xs text-gray-400 font-medium mb-1">Yesterday, 2:15 PM</div>
-                      <div className="bg-white p-3 rounded-lg border border-gray-100 shadow-sm text-sm text-gray-700">Called {selectedLead.contact}. Left a voicemail regarding the quote.</div>
+                  ) : (
+                    <button
+                      onClick={() => setShowAddNote(true)}
+                      className="w-full py-3 bg-indigo-50 text-indigo-700 font-semibold rounded-xl border border-indigo-100 mb-4"
+                    >
+                      + Add Note
+                    </button>
+                  )}
+
+                  {activities.length === 0 ? (
+                    <div className="text-center py-8 text-gray-400 text-sm">No activity yet.</div>
+                  ) : (
+                    <div className="relative border-l-2 border-gray-200 ml-3 space-y-6 pb-4">
+                      {activities.map(a => (
+                        <div key={a.id} className="relative pl-6">
+                          <div className="absolute -left-[9px] top-1 w-4 h-4 bg-indigo-600 border-4 border-white rounded-full"></div>
+                          <div className="text-xs text-gray-400 font-medium mb-1">
+                            {a.occurred_at}{a.user_name ? ` • ${a.user_name}` : ''}
+                          </div>
+                          <div className="bg-white p-3 rounded-lg border border-gray-100 shadow-sm text-sm text-gray-700">
+                            {a.body ?? <em className="text-gray-400">{a.type}</em>}
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
 

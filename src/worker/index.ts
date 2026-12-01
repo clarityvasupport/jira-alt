@@ -633,4 +633,82 @@ app.delete('/api/leads/:id', async (c) => {
   }
 })
 
+// ─── Activities (notes on leads/contacts/jobs) ──────────────────────────────
+
+const ACTIVITY_TYPES = new Set(['note', 'call', 'email', 'stage_change', 'task'])
+const ACTIVITY_SUBJECTS = new Set(['lead', 'contact', 'job'])
+
+app.get('/api/activities', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const subject_type = c.req.query('subject_type') ?? ''
+    const subject_id = Number(c.req.query('subject_id'))
+    if (!ACTIVITY_SUBJECTS.has(subject_type)) {
+      return c.json({ error: 'subject_type required (lead|contact|job)' }, 400)
+    }
+    if (!Number.isFinite(subject_id)) {
+      return c.json({ error: 'subject_id required' }, 400)
+    }
+    const { results } = await c.env.DB.prepare(
+      `SELECT a.id, a.subject_type, a.subject_id, a.type, a.body, a.user_id, a.occurred_at,
+              u.name AS user_name
+         FROM activities a
+         LEFT JOIN users u ON u.id = a.user_id
+        WHERE a.tenant_id = ?1 AND a.subject_type = ?2 AND a.subject_id = ?3
+        ORDER BY a.occurred_at DESC
+        LIMIT 100`
+    ).bind(tenant_id, subject_type, subject_id).all()
+    return c.json(results ?? [])
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.post('/api/activities', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const user = c.get('user')
+    const body = await c.req.json<{
+      subject_type: string
+      subject_id: number
+      type: string
+      body?: string
+    }>()
+    if (!ACTIVITY_SUBJECTS.has(body.subject_type)) {
+      return c.json({ error: 'invalid subject_type' }, 400)
+    }
+    if (!Number.isFinite(body.subject_id)) {
+      return c.json({ error: 'invalid subject_id' }, 400)
+    }
+    if (!ACTIVITY_TYPES.has(body.type)) {
+      return c.json({ error: 'invalid type' }, 400)
+    }
+    const result = await c.env.DB.prepare(
+      `INSERT INTO activities (tenant_id, subject_type, subject_id, type, body, user_id)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+    ).bind(
+      tenant_id,
+      body.subject_type,
+      body.subject_id,
+      body.type,
+      body.body ?? null,
+      user.id
+    ).run()
+    return c.json({
+      id: result.meta.last_row_id,
+      subject_type: body.subject_type,
+      subject_id: body.subject_id,
+      type: body.type,
+      body: body.body ?? null,
+      user_id: user.id,
+      user_name: user.name,
+      occurred_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+    }, 201)
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
 export default app
