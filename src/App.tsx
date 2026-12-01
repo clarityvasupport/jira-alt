@@ -28,6 +28,20 @@ interface Job {
   tasks: { id: number; title: string; completed: boolean }[];
 }
 
+interface Contact {
+  id: number;
+  first_name: string;
+  last_name: string | null;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  address: string | null;
+  tags: string | null;
+  custom_fields: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
 interface Activity {
   id: number;
   subject_type: 'lead' | 'contact' | 'job';
@@ -43,6 +57,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [leads, setLeads] = useState<Lead[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
+  const [contactDrawerTab, setContactDrawerTab] = useState<'details' | 'activity'>('details');
 
   const [user, setUser] = useState<{ id: string; name: string; email: string; role: string; tenant_id: string } | null | undefined>(undefined);
   const [loginEmail, setLoginEmail] = useState('demo1@example.test');
@@ -83,6 +100,16 @@ export default function App() {
       .catch(err => console.error("Failed to fetch leads:", err));
   };
 
+  const loadContacts = () => {
+    fetch('/api/contacts')
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) setContacts(data);
+      })
+      .catch(err => console.error("Failed to fetch contacts:", err));
+  };
+
   const loadActivities = (subjectType: 'lead' | 'contact' | 'job', subjectId: number) => {
     fetch(`/api/activities?subject_type=${subjectType}&subject_id=${subjectId}`)
       .then(async (res) => {
@@ -97,6 +124,7 @@ export default function App() {
     if (user) {
       loadJobs();
       loadLeads();
+      loadContacts();
     }
   }, [user]);
 
@@ -155,7 +183,7 @@ export default function App() {
   
   // New Modals State
   const [showContactModal, setShowContactModal] = useState(false);
-  const [contactData, setContactData] = useState({ name: '', company: '', email: '', phone: '' });
+  const [contactData, setContactData] = useState({ first_name: '', last_name: '', company: '', email: '', phone: '', address: '' });
   
   const [showJobModal, setShowJobModal] = useState(false);
   const [jobData, setJobData] = useState({ title: '', client: '', type: 'One-time' as 'One-time' | 'Recurring', frequency: 'Weeks', interval: 1 });
@@ -319,16 +347,18 @@ export default function App() {
               <input type="text" placeholder="Search contacts..." className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 focus:outline-none focus:border-indigo-500 bg-white" />
             </div>
             <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
-              {leads.length === 0 && (
+              {contacts.length === 0 && (
                 <div className="text-center py-12 text-gray-400 text-sm">
-                  No contacts yet.
+                  No contacts yet. Tap the + button to add one.
                 </div>
               )}
-              {leads.map(lead => (
-                <div key={lead.id} onClick={() => { setSelectedLead(lead); setDrawerTab('details'); }} className="p-4 border-b border-gray-100 flex items-center justify-between hover:bg-gray-50 cursor-pointer">
+              {contacts.map(contact => (
+                <div key={contact.id} onClick={() => { setSelectedContact(contact); setContactDrawerTab('details'); setShowAddNote(false); setNoteText(''); }} className="p-4 border-b border-gray-100 flex items-center justify-between hover:bg-gray-50 cursor-pointer">
                   <div>
-                    <div className="font-semibold text-gray-900">{lead.contact}</div>
-                    <div className="text-sm text-gray-500">{lead.company}</div>
+                    <div className="font-semibold text-gray-900">
+                      {contact.first_name}{contact.last_name ? ` ${contact.last_name}` : ''}
+                    </div>
+                    <div className="text-sm text-gray-500">{contact.company ?? contact.email ?? '—'}</div>
                   </div>
                   <ChevronRight size={20} className="text-gray-400" />
                 </div>
@@ -1020,6 +1050,163 @@ export default function App() {
         </div>
       )}
 
+      {/* CONTACT DETAIL DRAWER */}
+      {selectedContact && (
+        <div className="absolute inset-0 bg-black/40 z-50 flex flex-col justify-end" onClick={() => setSelectedContact(null)}>
+          <div className="bg-white rounded-t-2xl h-[85%] flex flex-col shadow-2xl animate-slide-up" onClick={(e) => e.stopPropagation()}>
+            <div className="p-5 border-b border-gray-100 flex justify-between items-start">
+              <div>
+                <h2 className="text-xl font-bold text-gray-900 leading-tight">
+                  {selectedContact.first_name}{selectedContact.last_name ? ` ${selectedContact.last_name}` : ''}
+                </h2>
+                <p className="text-gray-500 mt-1 text-sm">{selectedContact.company ?? 'No company'}</p>
+              </div>
+              <button onClick={() => setSelectedContact(null)} className="p-2 bg-gray-100 rounded-full text-gray-600">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="flex border-b border-gray-100 px-2">
+              {(['details', 'activity'] as const).map(tab => (
+                <button
+                  key={tab}
+                  onClick={() => {
+                    setContactDrawerTab(tab);
+                    if (tab === 'activity' && selectedContact) {
+                      setActivities([]);
+                      setShowAddNote(false);
+                      setNoteText('');
+                      loadActivities('contact', selectedContact.id);
+                    }
+                  }}
+                  className={`flex-1 py-3 text-sm font-semibold capitalize border-b-2 transition ${contactDrawerTab === tab ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500'}`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+
+            {contactDrawerTab === 'details' && (
+              <div className="flex-1 overflow-y-auto p-5 bg-gray-50 space-y-4">
+                <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
+                  {selectedContact.email && (
+                    <div className="p-4 border-b border-gray-50 flex items-center gap-3">
+                      <Mail size={18} className="text-gray-400" />
+                      <span className="text-gray-700 font-medium">{selectedContact.email}</span>
+                    </div>
+                  )}
+                  {selectedContact.phone && (
+                    <div className="p-4 border-b border-gray-50 flex items-center gap-3">
+                      <Phone size={18} className="text-gray-400" />
+                      <span className="text-gray-700 font-medium">{selectedContact.phone}</span>
+                    </div>
+                  )}
+                  {selectedContact.company && (
+                    <div className="p-4 border-b border-gray-50 flex items-center gap-3">
+                      <Users size={18} className="text-gray-400" />
+                      <span className="text-gray-700 font-medium">{selectedContact.company}</span>
+                    </div>
+                  )}
+                  {selectedContact.address && (
+                    <div className="p-4 flex items-center gap-3">
+                      <MapPin size={18} className="text-gray-400" />
+                      <span className="text-gray-700 font-medium">{selectedContact.address}</span>
+                    </div>
+                  )}
+                  {!selectedContact.email && !selectedContact.phone && !selectedContact.company && !selectedContact.address && (
+                    <div className="p-6 text-center text-gray-400 text-sm">No details on file.</div>
+                  )}
+                </div>
+
+                <button
+                  onClick={async () => {
+                    if (!selectedContact) return;
+                    try {
+                      const res = await fetch(`/api/contacts/${selectedContact.id}`, { method: 'DELETE' });
+                      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                      setContacts(contacts.filter(c => c.id !== selectedContact.id));
+                      setSelectedContact(null);
+                      showToast('Contact deleted');
+                    } catch (err) {
+                      reportError('Failed to delete contact', err);
+                    }
+                  }}
+                  className="w-full py-3 bg-white border border-red-200 text-red-600 font-semibold rounded-xl flex items-center justify-center gap-2 hover:bg-red-50 transition"
+                >
+                  <Trash2 size={18} /> Delete Contact
+                </button>
+              </div>
+            )}
+
+            {contactDrawerTab === 'activity' && (
+              <div className="flex-1 overflow-y-auto p-5 bg-gray-50">
+                {showAddNote ? (
+                  <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-3 space-y-2">
+                    <textarea
+                      value={noteText}
+                      onChange={e => setNoteText(e.target.value)}
+                      placeholder="What happened?"
+                      className="w-full border border-gray-200 rounded-lg p-2 text-sm h-20 resize-none focus:outline-none focus:border-indigo-500"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => { setShowAddNote(false); setNoteText(''); }}
+                        className="flex-1 py-2 bg-gray-100 text-gray-700 text-sm font-semibold rounded-lg"
+                      >Cancel</button>
+                      <button
+                        onClick={async () => {
+                          if (!noteText.trim() || !selectedContact) return;
+                          try {
+                            const res = await fetch('/api/activities', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ subject_type: 'contact', subject_id: selectedContact.id, type: 'note', body: noteText.trim() }),
+                            });
+                            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                            const created = await res.json();
+                            setActivities([created, ...activities]);
+                            setNoteText('');
+                            setShowAddNote(false);
+                          } catch (err) {
+                            reportError('Failed to save note', err);
+                          }
+                        }}
+                        className="flex-1 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700"
+                      >Save Note</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setShowAddNote(true)}
+                    className="w-full py-3 bg-indigo-50 text-indigo-700 font-semibold rounded-xl border border-indigo-100 mb-4"
+                  >
+                    + Add Note
+                  </button>
+                )}
+
+                {activities.length === 0 ? (
+                  <div className="text-center py-8 text-gray-400 text-sm">No activity yet.</div>
+                ) : (
+                  <div className="relative border-l-2 border-gray-200 ml-3 space-y-6 pb-4">
+                    {activities.map(a => (
+                      <div key={a.id} className="relative pl-6">
+                        <div className="absolute -left-[9px] top-1 w-4 h-4 bg-indigo-600 border-4 border-white rounded-full"></div>
+                        <div className="text-xs text-gray-400 font-medium mb-1">
+                          {a.occurred_at}{a.user_name ? ` • ${a.user_name}` : ''}
+                        </div>
+                        <div className="bg-white p-3 rounded-lg border border-gray-100 shadow-sm text-sm text-gray-700">
+                          {a.body ?? <em className="text-gray-400">{a.type}</em>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* CREATE CONTACT MODAL */}
       {showContactModal && (
         <div className="absolute inset-0 bg-black/40 z-50 flex flex-col justify-end" onClick={() => setShowContactModal(false)}>
@@ -1028,15 +1215,40 @@ export default function App() {
               <h2 className="text-xl font-bold text-gray-900">New Contact</h2>
               <button onClick={() => setShowContactModal(false)} className="p-2 bg-gray-100 rounded-full text-gray-600"><X size={20} /></button>
             </div>
-            <form className="flex flex-col gap-4 flex-1" onSubmit={(e) => {
+            <form className="flex flex-col gap-4 flex-1" onSubmit={async (e) => {
               e.preventDefault();
-              alert(`Contact ${contactData.name} added (UI only)`);
-              setShowContactModal(false);
-              setContactData({ name: '', company: '', email: '', phone: '' });
+              try {
+                const res = await fetch('/api/contacts', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    first_name: contactData.first_name,
+                    last_name: contactData.last_name || null,
+                    email: contactData.email || null,
+                    phone: contactData.phone || null,
+                    company: contactData.company || null,
+                    address: contactData.address || null,
+                  }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const created = await res.json();
+                setContacts([created, ...contacts]);
+                setShowContactModal(false);
+                setContactData({ first_name: '', last_name: '', company: '', email: '', phone: '', address: '' });
+                showToast('Contact saved');
+              } catch (err) {
+                reportError('Failed to create contact', err);
+              }
             }}>
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Full Name</label>
-                <input required value={contactData.name} onChange={e => setContactData({...contactData, name: e.target.value})} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="e.g. Jane Doe" />
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">First Name</label>
+                  <input required value={contactData.first_name} onChange={e => setContactData({...contactData, first_name: e.target.value})} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="Jane" />
+                </div>
+                <div className="flex-1">
+                  <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Last Name</label>
+                  <input value={contactData.last_name} onChange={e => setContactData({...contactData, last_name: e.target.value})} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="Doe" />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Company</label>
@@ -1044,11 +1256,15 @@ export default function App() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Email</label>
-                <input type="email" required value={contactData.email} onChange={e => setContactData({...contactData, email: e.target.value})} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="jane@example.com" />
+                <input type="email" value={contactData.email} onChange={e => setContactData({...contactData, email: e.target.value})} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="jane@example.com" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Phone</label>
                 <input type="tel" value={contactData.phone} onChange={e => setContactData({...contactData, phone: e.target.value})} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="+1 (555) 000-0000" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Address</label>
+                <input value={contactData.address} onChange={e => setContactData({...contactData, address: e.target.value})} className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500" placeholder="123 Main St, City, ST" />
               </div>
               <div className="mt-auto pt-4 pb-safe">
                 <button type="submit" className="w-full bg-indigo-600 text-white font-bold py-4 rounded-xl shadow-lg hover:bg-indigo-700">Save Contact</button>

@@ -711,4 +711,114 @@ app.post('/api/activities', async (c) => {
   }
 })
 
+// ─── Contacts CRUD (distinct from leads) ────────────────────────────────────
+
+const CONTACT_UPDATABLE = new Set([
+  'first_name', 'last_name', 'email', 'phone', 'company', 'address', 'tags', 'custom_fields',
+])
+
+app.get('/api/contacts', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const { results } = await c.env.DB.prepare(
+      'SELECT * FROM contacts WHERE tenant_id = ?1 ORDER BY created_at DESC'
+    ).bind(tenant_id).all()
+    return c.json(results ?? [])
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.post('/api/contacts', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const body = await c.req.json<{
+      first_name: string
+      last_name?: string
+      email?: string
+      phone?: string
+      company?: string
+      address?: string
+    }>()
+    if (!body.first_name) return c.json({ error: 'first_name is required' }, 400)
+
+    const result = await c.env.DB.prepare(
+      `INSERT INTO contacts (tenant_id, first_name, last_name, email, phone, company, address)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+    ).bind(
+      tenant_id,
+      body.first_name,
+      body.last_name ?? null,
+      body.email ?? null,
+      body.phone ?? null,
+      body.company ?? null,
+      body.address ?? null
+    ).run()
+
+    return c.json({
+      id: result.meta.last_row_id,
+      tenant_id,
+      first_name: body.first_name,
+      last_name: body.last_name ?? null,
+      email: body.email ?? null,
+      phone: body.phone ?? null,
+      company: body.company ?? null,
+      address: body.address ?? null,
+    }, 201)
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.patch('/api/contacts/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const contactId = Number(c.req.param('id'))
+    if (!Number.isFinite(contactId)) return c.json({ error: 'invalid id' }, 400)
+
+    const body = await c.req.json<Record<string, unknown>>()
+    const fields: string[] = []
+    const values: unknown[] = []
+    let i = 1
+    for (const [k, v] of Object.entries(body)) {
+      if (v === undefined) continue
+      if (!CONTACT_UPDATABLE.has(k)) return c.json({ error: `field "${k}" not updatable` }, 400)
+      fields.push(`${k} = ?${i++}`)
+      values.push(v)
+    }
+    if (fields.length === 0) return c.json({ error: 'no fields to update' }, 400)
+
+    values.push(tenant_id, contactId)
+    const result = await c.env.DB.prepare(
+      `UPDATE contacts SET ${fields.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ?${i++} AND id = ?${i++}`
+    ).bind(...values).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.delete('/api/contacts/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const contactId = Number(c.req.param('id'))
+    if (!Number.isFinite(contactId)) return c.json({ error: 'invalid id' }, 400)
+
+    const result = await c.env.DB.prepare(
+      'DELETE FROM contacts WHERE tenant_id = ?1 AND id = ?2'
+    ).bind(tenant_id, contactId).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
 export default app
