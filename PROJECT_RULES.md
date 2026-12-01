@@ -106,7 +106,22 @@ Per milestone:
 
 **Never** `git commit -m "multi\nline"` — multi-line strings truncate on paste.
 
-## 11. Anchor Verification (Rule 1 in practice)
+### 10.1 Push Cadence
+
+Commits accumulate **locally** — never auto-push.
+
+Push when **any** of these is true:
+- **4–6 commits** since last push (whichever is sooner), OR
+- A **logical milestone closes** (feature set complete, ready for review/deploy), OR
+- Explicit user request.
+
+**Never** bundle `git push` into a commit block. It is always a separate, explicitly-confirmed step:
+
+```bash
+# after 4-6 commits or milestone close
+git status            # confirm how many ahead
+git log --oneline origin/main..HEAD   # show what will push
+git push origin main
 
 Before every edit — even "unchanged" files — verify anchors:
 - `grep -n "pattern" file` — exact match count
