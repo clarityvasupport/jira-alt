@@ -1219,4 +1219,109 @@ app.get('/api/users', async (c) => {
   }
 })
 
+// ─── Custom Fields CRUD ─────────────────────────────────────────────────────
+
+const CUSTOM_FIELD_TYPES = new Set(['Text', 'Number', 'Dropdown', 'Date', 'Checkbox'])
+const CUSTOM_FIELD_UPDATABLE = new Set(['name', 'type'])
+
+app.get('/api/custom-fields', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const { results } = await c.env.DB.prepare(
+      'SELECT id, name, type FROM custom_fields WHERE tenant_id = ?1 ORDER BY id ASC'
+    ).bind(tenant_id).all()
+    return c.json(results ?? [])
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.post('/api/custom-fields', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const body = await c.req.json<{ name: string; type: string }>()
+    const name = (body.name ?? '').trim()
+    const type = (body.type ?? '').trim()
+    if (!name) return c.json({ error: 'name is required' }, 400)
+    if (!CUSTOM_FIELD_TYPES.has(type)) {
+      return c.json({ error: `type must be one of: ${[...CUSTOM_FIELD_TYPES].join(', ')}` }, 400)
+    }
+
+    const dup = await c.env.DB.prepare(
+      'SELECT id FROM custom_fields WHERE tenant_id = ?1 AND name = ?2'
+    ).bind(tenant_id, name).first()
+    if (dup) return c.json({ error: 'field name already exists' }, 409)
+
+    const result = await c.env.DB.prepare(
+      'INSERT INTO custom_fields (tenant_id, name, type) VALUES (?1, ?2, ?3)'
+    ).bind(tenant_id, name, type).run()
+
+    return c.json({ id: result.meta.last_row_id, name, type }, 201)
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.patch('/api/custom-fields/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const fieldId = Number(c.req.param('id'))
+    if (!Number.isFinite(fieldId)) return c.json({ error: 'invalid id' }, 400)
+
+    const body = await c.req.json<Record<string, unknown>>()
+    const fields: string[] = []
+    const values: unknown[] = []
+    let i = 1
+    for (const [k, v] of Object.entries(body)) {
+      if (v === undefined) continue
+      if (!CUSTOM_FIELD_UPDATABLE.has(k)) return c.json({ error: `field "${k}" not updatable` }, 400)
+      if (k === 'type' && !CUSTOM_FIELD_TYPES.has(String(v))) {
+        return c.json({ error: `type must be one of: ${[...CUSTOM_FIELD_TYPES].join(', ')}` }, 400)
+      }
+      if (k === 'name' && !String(v).trim()) return c.json({ error: 'name cannot be empty' }, 400)
+      fields.push(`${k} = ?${i++}`)
+      values.push(k === 'name' ? String(v).trim() : v)
+    }
+    if (fields.length === 0) return c.json({ error: 'no fields to update' }, 400)
+
+    if (body.name) {
+      const dup = await c.env.DB.prepare(
+        'SELECT id FROM custom_fields WHERE tenant_id = ?1 AND name = ?2 AND id != ?3'
+      ).bind(tenant_id, String(body.name).trim(), fieldId).first()
+      if (dup) return c.json({ error: 'field name already exists' }, 409)
+    }
+
+    values.push(tenant_id, fieldId)
+    const result = await c.env.DB.prepare(
+      `UPDATE custom_fields SET ${fields.join(', ')} WHERE tenant_id = ?${i++} AND id = ?${i++}`
+    ).bind(...values).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.delete('/api/custom-fields/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const fieldId = Number(c.req.param('id'))
+    if (!Number.isFinite(fieldId)) return c.json({ error: 'invalid id' }, 400)
+
+    const result = await c.env.DB.prepare(
+      'DELETE FROM custom_fields WHERE tenant_id = ?1 AND id = ?2'
+    ).bind(tenant_id, fieldId).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
 export default app

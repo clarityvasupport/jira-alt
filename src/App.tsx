@@ -89,6 +89,12 @@ interface TeamUser {
   created_at: string;
 }
 
+interface CustomField {
+  id: number;
+  name: string;
+  type: string;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -100,6 +106,7 @@ export default function App() {
   const [stageRows, setStageRows] = useState<{ id: number; name: string; position: number }[]>([]);
   const [forms, setForms] = useState<Form[]>([]);
   const [users, setUsers] = useState<TeamUser[]>([]);
+  const [customFields, setCustomFields] = useState<CustomField[]>([]);
 
   const [user, setUser] = useState<{ id: string; name: string; email: string; role: string; tenant_id: string } | null | undefined>(undefined);
   const [loginEmail, setLoginEmail] = useState('demo1@example.test');
@@ -163,6 +170,16 @@ export default function App() {
       .catch(err => console.error("Failed to fetch stages:", err));
   };
 
+  const loadCustomFields = () => {
+    fetch('/api/custom-fields')
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) setCustomFields(data);
+      })
+      .catch(err => console.error("Failed to fetch custom fields:", err));
+  };
+
   const loadUsers = () => {
     fetch('/api/users')
       .then(async (res) => {
@@ -201,6 +218,7 @@ export default function App() {
       loadStages();
       loadForms();
       loadUsers();
+      loadCustomFields();
     }
   }, [user]);
 
@@ -244,6 +262,8 @@ export default function App() {
   const [submissionBusy, setSubmissionBusy] = useState(false);
   const [viewSubmissionsForm, setViewSubmissionsForm] = useState<Form | null>(null);
   const [viewSubmissionsData, setViewSubmissionsData] = useState<FormSubmission[]>([]);
+  const [fieldModal, setFieldModal] = useState<{ id: number | null; name: string; type: string } | null>(null);
+  const [fieldModalBusy, setFieldModalBusy] = useState(false);
   const [showFormBuilder, setShowFormBuilder] = useState(false);
   const [builderName, setBuilderName] = useState('');
   const [builderDescription, setBuilderDescription] = useState('');
@@ -605,15 +625,46 @@ export default function App() {
                 <div className="flex justify-between items-end mb-4">
                   <div>
                     <h2 className="text-xl font-bold text-gray-900">Custom Fields</h2>
-                    <p className="text-xs text-gray-500">2 of 5 fields used</p>
+                    <p className="text-xs text-gray-500">{customFields.length} of 5 fields used</p>
                   </div>
-                  <button className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-semibold">+ Add Field</button>
+                  <button
+                    onClick={() => setFieldModal({ id: null, name: '', type: 'Text' })}
+                    className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-semibold"
+                  >+ Add Field</button>
                 </div>
                 <div className="bg-white rounded-xl border border-gray-100 shadow-sm divide-y divide-gray-50">
-                  {['Property Type (Dropdown)', 'Square Footage (Number)'].map(field => (
-                    <div key={field} className="p-4 flex justify-between items-center">
-                      <span className="text-sm font-medium text-gray-800">{field}</span>
-                      <span className="text-xs text-gray-400">Edit</span>
+                  {customFields.length === 0 && (
+                    <div className="p-6 text-center text-gray-400 text-sm">No custom fields yet.</div>
+                  )}
+                  {customFields.map(field => (
+                    <div key={field.id} className="p-4 flex justify-between items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-gray-800 truncate">{field.name}</div>
+                        <div className="text-xs text-gray-500">{field.type}</div>
+                      </div>
+                      <div className="flex items-center gap-3 flex-shrink-0">
+                        <button
+                          onClick={() => setFieldModal({ id: field.id, name: field.name, type: field.type })}
+                          className="text-xs text-indigo-600 font-semibold"
+                        >Edit</button>
+                        <button
+                          onClick={async () => {
+                            try {
+                              const res = await fetch(`/api/custom-fields/${field.id}`, { method: 'DELETE' });
+                              if (!res.ok) {
+                                const b = await res.json().catch(() => ({}));
+                                showToast(b.error ?? `Failed to remove (HTTP ${res.status})`);
+                                return;
+                              }
+                              setCustomFields(customFields.filter(f => f.id !== field.id));
+                              showToast(`Field "${field.name}" removed`);
+                            } catch (err) {
+                              reportError('Failed to remove field', err);
+                            }
+                          }}
+                          className="text-xs text-red-500 font-semibold hover:text-red-700"
+                        >Remove</button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1934,6 +1985,84 @@ export default function App() {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* CUSTOM FIELD MODAL */}
+      {fieldModal && (
+        <div className="absolute inset-0 bg-black/40 z-50 flex flex-col justify-end" onClick={() => setFieldModal(null)}>
+          <div className="bg-white rounded-t-2xl p-5 flex flex-col shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-6">
+              <h2 className="text-xl font-bold text-gray-900">{fieldModal.id ? 'Edit Field' : 'New Field'}</h2>
+              <button onClick={() => setFieldModal(null)} className="p-2 bg-gray-100 rounded-full text-gray-600"><X size={20} /></button>
+            </div>
+            <form className="flex flex-col gap-4" onSubmit={async (e) => {
+              e.preventDefault();
+              if (fieldModalBusy) return;
+              setFieldModalBusy(true);
+              try {
+                const isEdit = fieldModal.id !== null;
+                const url = isEdit ? `/api/custom-fields/${fieldModal.id}` : '/api/custom-fields';
+                const res = await fetch(url, {
+                  method: isEdit ? 'PATCH' : 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ name: fieldModal.name, type: fieldModal.type }),
+                });
+                if (!res.ok) {
+                  const b = await res.json().catch(() => ({}));
+                  showToast(b.error ?? `Failed to save (HTTP ${res.status})`);
+                  return;
+                }
+                if (isEdit) {
+                  setCustomFields(customFields.map(f => f.id === fieldModal.id ? { ...f, name: fieldModal.name, type: fieldModal.type } : f));
+                  showToast('Field updated');
+                } else {
+                  const created = await res.json();
+                  setCustomFields([...customFields, created]);
+                  showToast('Field added');
+                }
+                setFieldModal(null);
+              } catch (err) {
+                reportError('Failed to save field', err);
+              } finally {
+                setFieldModalBusy(false);
+              }
+            }}>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Field Name</label>
+                <input
+                  required
+                  value={fieldModal.name}
+                  onChange={e => setFieldModal({ ...fieldModal, name: e.target.value })}
+                  className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500"
+                  placeholder="e.g. Property Type"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Type</label>
+                <select
+                  value={fieldModal.type}
+                  onChange={e => setFieldModal({ ...fieldModal, type: e.target.value })}
+                  className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                >
+                  <option value="Text">Text</option>
+                  <option value="Number">Number</option>
+                  <option value="Dropdown">Dropdown</option>
+                  <option value="Date">Date</option>
+                  <option value="Checkbox">Checkbox</option>
+                </select>
+              </div>
+              <div className="pt-2 pb-safe">
+                <button
+                  type="submit"
+                  disabled={fieldModalBusy}
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold py-4 rounded-xl shadow-lg transition"
+                >
+                  {fieldModalBusy ? 'Saving…' : fieldModal.id ? 'Save Changes' : 'Add Field'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

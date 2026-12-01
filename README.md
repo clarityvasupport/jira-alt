@@ -93,6 +93,7 @@ The Frontend UI shell is **visually complete** with realistic mock data. Phase 0
 - [x] **Phase 21 (Dynamic Fill Form):** Fill modal renders fields dynamically from `form.fields` (text/textarea/number/select). `selectedForm` state changed to `Form | null`. Submission POSTs to `/api/forms/:id/submit` with `submissionBusy` guard. Toast distinguishes `Submitted · lead #N created` (auto-lead path, then `loadLeads()`) vs plain `Submitted`.
 - [x] **Phase 22 (Submissions Viewer):** Each form row has **Subs** button opening a read-only viewer (`GET /api/forms/:id/submissions`). Renders submissions newest-first with timestamp, submitter, optional `Lead #N` badge, and field label:value pairs derived from `form.fields`. Empty state when no subs.
 - [x] **Phase 23 (Team Members Read):** `GET /api/users` returns tenant users (id/email/name/role/status only — never password_hash). Settings→Team reads real data, marks current user "(You)", shows role + status + email. Invite button toasts "coming in a future phase" (real invite flow deferred).
+- [x] **Phase 24 (Custom Fields CRUD):** `GET/POST/PATCH/DELETE /api/custom-fields` with type whitelist (Text/Number/Dropdown/Date/Checkbox), duplicate-name guard, tenant-scoped. Settings→Fields reads DB, add/edit modal, inline remove.
 - [ ] **Phase 2:** Hono CRUD routes (Contacts, Leads, Activities, Tasks) + TanStack Query on the client.
 - [ ] **Phase 3:** Jobs recurrence engine (Cron Trigger).
 - [ ] **Phase 4:** Form builder & public submissions.
