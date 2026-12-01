@@ -961,4 +961,244 @@ app.patch('/api/pipeline-stages/:id', async (c) => {
   }
 })
 
+// ─── Forms CRUD + Submissions (Phase 19 / H1) ───────────────────────────────
+
+const FORM_FIELD_TYPES = new Set(['text', 'textarea', 'number', 'select'])
+const FORM_UPDATABLE = new Set(['name', 'description', 'fields', 'active'])
+
+type FormField = {
+  name: string
+  label: string
+  type: string
+  required?: boolean
+  options?: string[]
+}
+
+function validateFields(raw: unknown): { ok: true; fields: FormField[] } | { ok: false; error: string } {
+  if (!Array.isArray(raw)) return { ok: false, error: 'fields must be an array' }
+  if (raw.length === 0) return { ok: false, error: 'fields must have at least one entry' }
+  const seen = new Set<string>()
+  const out: FormField[] = []
+  for (const f of raw) {
+    if (!f || typeof f !== 'object') return { ok: false, error: 'each field must be an object' }
+    const ff = f as Record<string, unknown>
+    const name = typeof ff.name === 'string' ? ff.name.trim() : ''
+    const label = typeof ff.label === 'string' ? ff.label.trim() : ''
+    const type = typeof ff.type === 'string' ? ff.type : ''
+    if (!name || !label) return { ok: false, error: 'each field needs name and label' }
+    if (!FORM_FIELD_TYPES.has(type)) return { ok: false, error: `invalid field type: ${type}` }
+    if (seen.has(name)) return { ok: false, error: `duplicate field name: ${name}` }
+    seen.add(name)
+    const field: FormField = {
+      name,
+      label,
+      type,
+      required: ff.required === true,
+    }
+    if (type === 'select') {
+      if (!Array.isArray(ff.options) || ff.options.length === 0) {
+        return { ok: false, error: `select field "${name}" needs options` }
+      }
+      field.options = (ff.options as unknown[])
+        .filter((o): o is string => typeof o === 'string' && o.trim() !== '')
+        .map(o => o.trim())
+      if (field.options.length === 0) {
+        return { ok: false, error: `select field "${name}" needs at least one non-empty option` }
+      }
+    }
+    out.push(field)
+  }
+  return { ok: true, fields: out }
+}
+
+app.get('/api/forms', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const { results } = await c.env.DB.prepare(
+      'SELECT id, name, description, fields, active, created_at FROM forms WHERE tenant_id = ?1 ORDER BY created_at DESC'
+    ).bind(tenant_id).all()
+    const rows = (results ?? []) as { fields: string }[]
+    return c.json(rows.map(r => ({ ...r, fields: JSON.parse(r.fields) })))
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.post('/api/forms', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const body = await c.req.json<{
+      name: string
+      description?: string
+      fields: unknown
+    }>()
+    const name = (body.name ?? '').trim()
+    if (!name) return c.json({ error: 'name is required' }, 400)
+
+    const v = validateFields(body.fields)
+    if (!v.ok) return c.json({ error: v.error }, 400)
+
+    const result = await c.env.DB.prepare(
+      'INSERT INTO forms (tenant_id, name, description, fields) VALUES (?1, ?2, ?3, ?4)'
+    ).bind(tenant_id, name, body.description ?? null, JSON.stringify(v.fields)).run()
+
+    return c.json({
+      id: result.meta.last_row_id,
+      name,
+      description: body.description ?? null,
+      fields: v.fields,
+      active: 1,
+    }, 201)
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.patch('/api/forms/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const formId = Number(c.req.param('id'))
+    if (!Number.isFinite(formId)) return c.json({ error: 'invalid id' }, 400)
+
+    const body = await c.req.json<Record<string, unknown>>()
+    const fields: string[] = []
+    const values: unknown[] = []
+    let i = 1
+    for (const [k, v] of Object.entries(body)) {
+      if (v === undefined) continue
+      if (!FORM_UPDATABLE.has(k)) return c.json({ error: `field "${k}" not updatable` }, 400)
+      if (k === 'fields') {
+        const val = validateFields(v)
+        if (!val.ok) return c.json({ error: val.error }, 400)
+        fields.push(`${k} = ?${i++}`)
+        values.push(JSON.stringify(val.fields))
+      } else {
+        fields.push(`${k} = ?${i++}`)
+        values.push(v)
+      }
+    }
+    if (fields.length === 0) return c.json({ error: 'no fields to update' }, 400)
+
+    values.push(tenant_id, formId)
+    const result = await c.env.DB.prepare(
+      `UPDATE forms SET ${fields.join(', ')} WHERE tenant_id = ?${i++} AND id = ?${i++}`
+    ).bind(...values).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.delete('/api/forms/:id', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const formId = Number(c.req.param('id'))
+    if (!Number.isFinite(formId)) return c.json({ error: 'invalid id' }, 400)
+
+    const result = await c.env.DB.prepare(
+      'DELETE FROM forms WHERE tenant_id = ?1 AND id = ?2'
+    ).bind(tenant_id, formId).run()
+
+    if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+// Submit a form. Validates data against the form's field schema.
+// If the form has fields named `company` + `contact`, also creates a lead.
+app.post('/api/forms/:id/submit', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const user = c.get('user')
+    const formId = Number(c.req.param('id'))
+    if (!Number.isFinite(formId)) return c.json({ error: 'invalid id' }, 400)
+
+    const form = await c.env.DB.prepare(
+      'SELECT id, fields, active FROM forms WHERE tenant_id = ?1 AND id = ?2'
+    ).bind(tenant_id, formId).first<{ id: number; fields: string; active: number }>()
+    if (!form) return c.json({ error: 'not found' }, 404)
+    if (!form.active) return c.json({ error: 'form is not active' }, 400)
+
+    const body = await c.req.json<{ data: Record<string, unknown> }>()
+    const data = body.data ?? {}
+    const schema = JSON.parse(form.fields) as FormField[]
+
+    const missing: string[] = []
+    for (const f of schema) {
+      if (!f.required) continue
+      const val = data[f.name]
+      if (val === undefined || val === null || (typeof val === 'string' && val.trim() === '')) {
+        missing.push(f.label)
+      }
+    }
+    if (missing.length > 0) {
+      return c.json({ error: `missing required: ${missing.join(', ')}` }, 400)
+    }
+
+    // Optional lead auto-creation
+    let leadId: number | null = null
+    const company = typeof data.company === 'string' ? data.company.trim() : ''
+    const contact = typeof data.contact === 'string' ? data.contact.trim() : ''
+    if (company && contact) {
+      const leadInsert = await c.env.DB.prepare(
+        `INSERT INTO leads (tenant_id, company, contact, location, value, status, description)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'New Lead', ?6)`
+      ).bind(
+        tenant_id,
+        company,
+        contact,
+        typeof data.location === 'string' ? data.location : null,
+        typeof data.value === 'string' ? data.value : null,
+        `Submitted via form: ${Object.entries(data).map(([k, v]) => `${k}=${String(v)}`).join('; ')}`
+      ).run()
+      leadId = leadInsert.meta.last_row_id as number
+    }
+
+    const subInsert = await c.env.DB.prepare(
+      `INSERT INTO form_submissions (tenant_id, form_id, data, submitted_by, lead_id)
+       VALUES (?1, ?2, ?3, ?4, ?5)`
+    ).bind(tenant_id, formId, JSON.stringify(data), user.id, leadId).run()
+
+    return c.json({
+      id: subInsert.meta.last_row_id,
+      form_id: formId,
+      data,
+      lead_id: leadId,
+    }, 201)
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
+app.get('/api/forms/:id/submissions', async (c) => {
+  try {
+    const tenant_id = c.get('tenant_id')
+    const formId = Number(c.req.param('id'))
+    if (!Number.isFinite(formId)) return c.json({ error: 'invalid id' }, 400)
+
+    const { results } = await c.env.DB.prepare(
+      `SELECT id, form_id, data, submitted_by, lead_id, created_at
+         FROM form_submissions
+        WHERE tenant_id = ?1 AND form_id = ?2
+        ORDER BY created_at DESC
+        LIMIT 200`
+    ).bind(tenant_id, formId).all()
+
+    const rows = (results ?? []) as { data: string }[]
+    return c.json(rows.map(r => ({ ...r, data: JSON.parse(r.data) })))
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ error: message }, 500)
+  }
+})
+
 export default app
