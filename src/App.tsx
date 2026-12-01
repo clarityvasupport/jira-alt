@@ -807,9 +807,14 @@ export default function App() {
                       body: JSON.stringify({ status: next, progress: nextProgress }),
                     });
                     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const data = await res.json();
                     const updated = { ...selectedJob, status: next as Job['status'], progress: nextProgress };
                     setJobs(jobs.map(j => j.id === selectedJob.id ? updated : j));
                     setSelectedJob(updated);
+                    if (data.spawnedJobId) {
+                      showToast('Recurring — next occurrence created');
+                      loadJobs();
+                    }
                   } catch (err) {
                     reportError('Failed to update job status', err);
                   }

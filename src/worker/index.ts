@@ -424,7 +424,52 @@ app.patch('/api/jobs/:id', async (c) => {
     ).bind(...values).run()
 
     if (result.meta.changes === 0) return c.json({ error: 'not found' }, 404)
-    return c.json({ ok: true })
+
+    // Recurrence: when a Recurring job is marked Completed, spawn the next occurrence
+    // with the same title/client/cadence, reset tasks to incomplete, status Pending.
+    let spawnedJobId: number | null = null
+    if (body.status === 'Completed') {
+      const parent = await c.env.DB.prepare(
+        `SELECT id, tenant_id, title, client, type, frequency, interval
+           FROM jobs WHERE tenant_id = ?1 AND id = ?2`
+      ).bind(tenant_id, jobId).first<{
+        id: number
+        tenant_id: string
+        title: string
+        client: string
+        type: string
+        frequency: string | null
+        interval: number | null
+      }>()
+
+      if (parent && parent.type === 'Recurring' && parent.frequency && parent.interval) {
+        const insert = await c.env.DB.prepare(
+          `INSERT INTO jobs (tenant_id, title, client, type, frequency, interval, status, progress)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'Pending', 0)`
+        ).bind(
+          parent.tenant_id,
+          parent.title,
+          parent.client,
+          parent.type,
+          parent.frequency,
+          parent.interval
+        ).run()
+
+        spawnedJobId = insert.meta.last_row_id as number
+
+        const { results: parentTasks } = await c.env.DB.prepare(
+          'SELECT title FROM job_tasks WHERE job_id = ?1 ORDER BY id ASC'
+        ).bind(parent.id).all()
+
+        for (const t of parentTasks as { title: string }[]) {
+          await c.env.DB.prepare(
+            'INSERT INTO job_tasks (job_id, title, completed) VALUES (?1, ?2, 0)'
+          ).bind(spawnedJobId, t.title).run()
+        }
+      }
+    }
+
+    return c.json({ ok: true, spawnedJobId })
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     return c.json({ error: message }, 500)
