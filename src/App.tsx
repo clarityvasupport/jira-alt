@@ -71,6 +71,15 @@ interface Form {
   created_at?: string;
 }
 
+interface FormSubmission {
+  id: number;
+  form_id: number;
+  data: Record<string, string | number | null>;
+  submitted_by: string | null;
+  lead_id: number | null;
+  created_at: string;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -212,6 +221,8 @@ export default function App() {
   const [selectedForm, setSelectedForm] = useState<Form | null>(null);
   const [submissionData, setSubmissionData] = useState<Record<string, string>>({});
   const [submissionBusy, setSubmissionBusy] = useState(false);
+  const [viewSubmissionsForm, setViewSubmissionsForm] = useState<Form | null>(null);
+  const [viewSubmissionsData, setViewSubmissionsData] = useState<FormSubmission[]>([]);
   const [showFormBuilder, setShowFormBuilder] = useState(false);
   const [builderName, setBuilderName] = useState('');
   const [builderDescription, setBuilderDescription] = useState('');
@@ -598,23 +609,39 @@ export default function App() {
                     <div className="p-6 text-center text-gray-400 text-sm">No forms yet. Tap + New Form to create one.</div>
                   )}
                   {forms.map(form => (
-                    <div key={form.id} className="p-4 flex justify-between items-center">
-                      <div className="min-w-0">
+                    <div key={form.id} className="p-4 flex justify-between items-center gap-2">
+                      <div className="min-w-0 flex-1">
                         <div className="text-sm font-medium text-gray-800 truncate">{form.name}</div>
                         <div className="text-xs text-gray-500 truncate">
                           {form.fields.length} field{form.fields.length === 1 ? '' : 's'}
                           {form.description ? ` · ${form.description}` : ''}
                         </div>
                       </div>
-                      <button
-                        onClick={() => {
-                          const initial: Record<string, string> = {};
-                          for (const f of form.fields) initial[f.name] = '';
-                          setSubmissionData(initial);
-                          setSelectedForm(form);
-                        }}
-                        className="text-xs text-indigo-600 font-semibold flex-shrink-0"
-                      >Fill &rarr;</button>
+                      <div className="flex items-center gap-3 flex-shrink-0">
+                        <button
+                          onClick={async () => {
+                            try {
+                              const res = await fetch(`/api/forms/${form.id}/submissions`);
+                              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                              const data = await res.json();
+                              setViewSubmissionsData(Array.isArray(data) ? data : []);
+                              setViewSubmissionsForm(form);
+                            } catch (err) {
+                              reportError('Failed to load submissions', err);
+                            }
+                          }}
+                          className="text-xs text-gray-500 font-semibold hover:text-gray-700"
+                        >Subs</button>
+                        <button
+                          onClick={() => {
+                            const initial: Record<string, string> = {};
+                            for (const f of form.fields) initial[f.name] = '';
+                            setSubmissionData(initial);
+                            setSelectedForm(form);
+                          }}
+                          className="text-xs text-indigo-600 font-semibold"
+                        >Fill &rarr;</button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1820,6 +1847,58 @@ export default function App() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* SUBMISSIONS VIEWER */}
+      {viewSubmissionsForm && (
+        <div className="absolute inset-0 bg-black/40 z-50 flex flex-col justify-end" onClick={() => setViewSubmissionsForm(null)}>
+          <div className="bg-white rounded-t-2xl p-5 h-[85%] overflow-y-auto flex flex-col shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-4">
+              <div className="min-w-0">
+                <h2 className="text-xl font-bold text-gray-900 truncate">Submissions</h2>
+                <p className="text-xs text-gray-500 truncate">{viewSubmissionsForm.name}</p>
+              </div>
+              <button onClick={() => setViewSubmissionsForm(null)} className="p-2 bg-gray-100 rounded-full text-gray-600 flex-shrink-0"><X size={20} /></button>
+            </div>
+
+            {viewSubmissionsData.length === 0 ? (
+              <div className="text-center py-12 text-gray-400 text-sm">
+                No submissions yet. Tap Fill → on the form list to create one.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="text-xs text-gray-400">{viewSubmissionsData.length} submission{viewSubmissionsData.length === 1 ? '' : 's'}</div>
+                {viewSubmissionsData.map(sub => (
+                  <div key={sub.id} className="bg-gray-50 rounded-xl p-4 border border-gray-100">
+                    <div className="flex justify-between items-start mb-2 gap-2">
+                      <div className="text-xs text-gray-400 truncate">
+                        {sub.created_at}
+                        {sub.submitted_by && <span className="ml-1">· {sub.submitted_by}</span>}
+                      </div>
+                      {sub.lead_id && (
+                        <span className="text-[10px] font-bold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded uppercase tracking-wider flex-shrink-0">
+                          Lead #{sub.lead_id}
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      {viewSubmissionsForm.fields.map(f => {
+                        const v = sub.data[f.name];
+                        if (v === undefined || v === null || v === '') return null;
+                        return (
+                          <div key={f.name} className="text-sm">
+                            <span className="text-gray-500">{f.label}: </span>
+                            <span className="text-gray-800 font-medium">{String(v)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
