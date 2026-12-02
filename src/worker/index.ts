@@ -300,7 +300,11 @@ app.get('/api/leads', async (c) => {
     const { results } = await c.env.DB.prepare(
       'SELECT * FROM leads WHERE tenant_id = ?1 ORDER BY created_at DESC'
     ).bind(tenant_id).all()
-    return c.json(results)
+    const rows = (results ?? []) as Array<Record<string, unknown> & { custom_fields: string | null }>
+    return c.json(rows.map(r => ({
+      ...r,
+      custom_fields: r.custom_fields ? JSON.parse(r.custom_fields) : null,
+    })))
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     return c.json({ error: message }, 500)
@@ -535,8 +539,67 @@ app.patch('/api/jobs/:id/tasks/:taskId', async (c) => {
 // ─── Leads CRUD (tenant-scoped via session) ─────────────────────────────────
 
 const LEAD_UPDATABLE = new Set([
-  'company', 'contact', 'location', 'value', 'status', 'description', 'contact_id',
+  'company', 'contact', 'location', 'value', 'status', 'description', 'contact_id', 'custom_fields',
 ])
+
+type CustomFieldDef = { name: string; type: string; options: string | null }
+
+async function validateLeadCustomFields(
+  db: D1Database,
+  tenant_id: string,
+  raw: unknown,
+): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; error: string }> {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'custom_fields must be an object' }
+  }
+  const input = raw as Record<string, unknown>
+  const { results } = await db.prepare(
+    'SELECT name, type, options FROM custom_fields WHERE tenant_id = ?1'
+  ).bind(tenant_id).all()
+  const defs = (results ?? []) as CustomFieldDef[]
+  const defsByName = new Map(defs.map(d => [d.name, d]))
+
+  const output: Record<string, unknown> = {}
+  for (const [key, val] of Object.entries(input)) {
+    const def = defsByName.get(key)
+    if (!def) return { ok: false, error: `unknown custom field: ${key}` }
+    if (val === null || val === '') { output[key] = null; continue }
+    switch (def.type) {
+      case 'Text':
+        if (typeof val !== 'string') return { ok: false, error: `${key} must be text` }
+        output[key] = val
+        break
+      case 'Number': {
+        const n = typeof val === 'number' ? val : Number(val)
+        if (!Number.isFinite(n)) return { ok: false, error: `${key} must be a number` }
+        output[key] = n
+        break
+      }
+      case 'Dropdown': {
+        if (typeof val !== 'string') return { ok: false, error: `${key} must be a string` }
+        const opts = def.options ? (JSON.parse(def.options) as string[]) : []
+        if (opts.length > 0 && !opts.includes(val)) {
+          return { ok: false, error: `${key} must be one of: ${opts.join(', ')}` }
+        }
+        output[key] = val
+        break
+      }
+      case 'Date':
+        if (typeof val !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+          return { ok: false, error: `${key} must be YYYY-MM-DD` }
+        }
+        output[key] = val
+        break
+      case 'Checkbox':
+        if (typeof val !== 'boolean') return { ok: false, error: `${key} must be true/false` }
+        output[key] = val
+        break
+      default:
+        output[key] = val
+    }
+  }
+  return { ok: true, value: output }
+}
 
 app.post('/api/leads', async (c) => {
   try {
@@ -549,6 +612,7 @@ app.post('/api/leads', async (c) => {
       status?: string
       description?: string
       contact_id?: number | null
+      custom_fields?: unknown
     }>()
 
     if (!body.company || !body.contact) {
@@ -562,10 +626,19 @@ app.post('/api/leads', async (c) => {
       if (!linked) return c.json({ error: 'contact_id not found in tenant' }, 400)
     }
 
+    let customFieldsValue: Record<string, unknown> | null = null
+    let customFieldsJson: string | null = null
+    if (body.custom_fields !== undefined && body.custom_fields !== null) {
+      const v = await validateLeadCustomFields(c.env.DB, tenant_id, body.custom_fields)
+      if (!v.ok) return c.json({ error: v.error }, 400)
+      customFieldsValue = v.value
+      customFieldsJson = JSON.stringify(v.value)
+    }
+
     const status = body.status ?? 'New Lead'
     const result = await c.env.DB.prepare(
-      `INSERT INTO leads (tenant_id, company, contact, location, value, status, description, contact_id)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
+      `INSERT INTO leads (tenant_id, company, contact, location, value, status, description, contact_id, custom_fields)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
     ).bind(
       tenant_id,
       body.company,
@@ -574,7 +647,8 @@ app.post('/api/leads', async (c) => {
       body.value ?? null,
       status,
       body.description ?? null,
-      body.contact_id ?? null
+      body.contact_id ?? null,
+      customFieldsJson
     ).run()
 
     return c.json({
@@ -587,6 +661,7 @@ app.post('/api/leads', async (c) => {
       status,
       description: body.description ?? null,
       contact_id: body.contact_id ?? null,
+      custom_fields: customFieldsValue,
     }, 201)
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
@@ -607,8 +682,20 @@ app.patch('/api/leads/:id', async (c) => {
     for (const [k, v] of Object.entries(body)) {
       if (v === undefined) continue
       if (!LEAD_UPDATABLE.has(k)) return c.json({ error: `field "${k}" not updatable` }, 400)
-      fields.push(`${k} = ?${i++}`)
-      values.push(v)
+      if (k === 'custom_fields') {
+        if (v === null) {
+          fields.push(`custom_fields = ?${i++}`)
+          values.push(null)
+        } else {
+          const validated = await validateLeadCustomFields(c.env.DB, tenant_id, v)
+          if (!validated.ok) return c.json({ error: validated.error }, 400)
+          fields.push(`custom_fields = ?${i++}`)
+          values.push(JSON.stringify(validated.value))
+        }
+      } else {
+        fields.push(`${k} = ?${i++}`)
+        values.push(v)
+      }
     }
     if (fields.length === 0) return c.json({ error: 'no fields to update' }, 400)
 
@@ -1222,15 +1309,16 @@ app.get('/api/users', async (c) => {
 // ─── Custom Fields CRUD ─────────────────────────────────────────────────────
 
 const CUSTOM_FIELD_TYPES = new Set(['Text', 'Number', 'Dropdown', 'Date', 'Checkbox'])
-const CUSTOM_FIELD_UPDATABLE = new Set(['name', 'type'])
+const CUSTOM_FIELD_UPDATABLE = new Set(['name', 'type', 'options'])
 
 app.get('/api/custom-fields', async (c) => {
   try {
     const tenant_id = c.get('tenant_id')
     const { results } = await c.env.DB.prepare(
-      'SELECT id, name, type FROM custom_fields WHERE tenant_id = ?1 ORDER BY id ASC'
+      'SELECT id, name, type, options FROM custom_fields WHERE tenant_id = ?1 ORDER BY id ASC'
     ).bind(tenant_id).all()
-    return c.json(results ?? [])
+    const rows = (results ?? []) as { options: string | null }[]
+    return c.json(rows.map(r => ({ ...r, options: r.options ? JSON.parse(r.options) : null })))
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     return c.json({ error: message }, 500)
@@ -1240,12 +1328,22 @@ app.get('/api/custom-fields', async (c) => {
 app.post('/api/custom-fields', async (c) => {
   try {
     const tenant_id = c.get('tenant_id')
-    const body = await c.req.json<{ name: string; type: string }>()
+    const body = await c.req.json<{ name: string; type: string; options?: string[] }>()
     const name = (body.name ?? '').trim()
     const type = (body.type ?? '').trim()
     if (!name) return c.json({ error: 'name is required' }, 400)
     if (!CUSTOM_FIELD_TYPES.has(type)) {
       return c.json({ error: `type must be one of: ${[...CUSTOM_FIELD_TYPES].join(', ')}` }, 400)
+    }
+
+    let optionsJson: string | null = null
+    if (type === 'Dropdown') {
+      if (Array.isArray(body.options)) {
+        const opts = body.options.map(o => String(o).trim()).filter(Boolean)
+        if (opts.length > 0) optionsJson = JSON.stringify(opts)
+      }
+    } else if (body.options !== undefined) {
+      return c.json({ error: 'options only valid for Dropdown type' }, 400)
     }
 
     const dup = await c.env.DB.prepare(
@@ -1254,10 +1352,14 @@ app.post('/api/custom-fields', async (c) => {
     if (dup) return c.json({ error: 'field name already exists' }, 409)
 
     const result = await c.env.DB.prepare(
-      'INSERT INTO custom_fields (tenant_id, name, type) VALUES (?1, ?2, ?3)'
-    ).bind(tenant_id, name, type).run()
+      'INSERT INTO custom_fields (tenant_id, name, type, options) VALUES (?1, ?2, ?3, ?4)'
+    ).bind(tenant_id, name, type, optionsJson).run()
 
-    return c.json({ id: result.meta.last_row_id, name, type }, 201)
+    return c.json({
+      id: result.meta.last_row_id,
+      name, type,
+      options: optionsJson ? JSON.parse(optionsJson) : null,
+    }, 201)
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     return c.json({ error: message }, 500)
@@ -1271,6 +1373,13 @@ app.patch('/api/custom-fields/:id', async (c) => {
     if (!Number.isFinite(fieldId)) return c.json({ error: 'invalid id' }, 400)
 
     const body = await c.req.json<Record<string, unknown>>()
+
+    const current = await c.env.DB.prepare(
+      'SELECT id, type FROM custom_fields WHERE tenant_id = ?1 AND id = ?2'
+    ).bind(tenant_id, fieldId).first<{ id: number; type: string }>()
+    if (!current) return c.json({ error: 'not found' }, 404)
+    const effectiveType = typeof body.type === 'string' ? body.type : current.type
+
     const fields: string[] = []
     const values: unknown[] = []
     let i = 1
@@ -1281,8 +1390,17 @@ app.patch('/api/custom-fields/:id', async (c) => {
         return c.json({ error: `type must be one of: ${[...CUSTOM_FIELD_TYPES].join(', ')}` }, 400)
       }
       if (k === 'name' && !String(v).trim()) return c.json({ error: 'name cannot be empty' }, 400)
-      fields.push(`${k} = ?${i++}`)
-      values.push(k === 'name' ? String(v).trim() : v)
+      if (k === 'options') {
+        if (effectiveType !== 'Dropdown') {
+          return c.json({ error: 'options only valid for Dropdown type' }, 400)
+        }
+        const opts = Array.isArray(v) ? (v as unknown[]).map(o => String(o).trim()).filter(Boolean) : []
+        fields.push(`options = ?${i++}`)
+        values.push(opts.length > 0 ? JSON.stringify(opts) : null)
+      } else {
+        fields.push(`${k} = ?${i++}`)
+        values.push(k === 'name' ? String(v).trim() : v)
+      }
     }
     if (fields.length === 0) return c.json({ error: 'no fields to update' }, 400)
 

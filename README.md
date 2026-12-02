@@ -95,6 +95,7 @@ The Frontend UI shell is **visually complete** with realistic mock data. Phase 0
 - [x] **Phase 23 (Team Members Read):** `GET /api/users` returns tenant users (id/email/name/role/status only — never password_hash). Settings→Team reads real data, marks current user "(You)", shows role + status + email. Invite button toasts "coming in a future phase" (real invite flow deferred).
 - [x] **Phase 24 (Custom Fields CRUD):** `GET/POST/PATCH/DELETE /api/custom-fields` with type whitelist (Text/Number/Dropdown/Date/Checkbox), duplicate-name guard, tenant-scoped. Settings→Fields reads DB, add/edit modal, inline remove.
 - [x] **Phase 25 (Automations Persistence):** `GET /api/automations` + `PATCH /api/automations/:id` (toggle `active`, optional `name`). Settings→Automations reads DB, toggle persists via optimistic update + rollback, header shows active count.
+- [x] **Phase 26 (Custom Fields Values API):** Migration 0007 adds `leads.custom_fields TEXT` (JSON) and `custom_fields.options TEXT` (JSON array). `validateLeadCustomFields()` enforces: key exists in tenant definitions, type matches (Text/Number/Dropdown/Date/Checkbox), Dropdown value ∈ options. `/api/leads` POST/PATCH accept `custom_fields`; GET returns parsed object. `/api/custom-fields` accepts `options` (Dropdown only).
 - [ ] **Phase 2:** Hono CRUD routes (Contacts, Leads, Activities, Tasks) + TanStack Query on the client.
 - [ ] **Phase 3:** Jobs recurrence engine (Cron Trigger).
 - [ ] **Phase 4:** Form builder & public submissions.

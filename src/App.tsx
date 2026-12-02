@@ -15,6 +15,7 @@ interface Lead {
   status: string;
   description: string;
   contact_id?: number | null;
+  custom_fields?: Record<string, unknown> | null;
 }
 
 interface Job {
