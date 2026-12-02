@@ -3,3 +3,4 @@
 
 INSERT OR REPLACE INTO users (id, tenant_id, email, password_hash, name, role, status) VALUES ('usr_demo1', 'tenant_1', 'demo1@example.test', 'pbkdf2$sha256$100000$758d90382958a0256a1f84ec0f1859c6$b930505ccceaa73253eaee6d62e60fb79edb64590a9c2558eaebc83a7d9239c1', 'Demo Owner 1', 'owner', 'active');
 INSERT OR REPLACE INTO users (id, tenant_id, email, password_hash, name, role, status) VALUES ('usr_demo2', 'tenant_2', 'demo2@example.test', 'pbkdf2$sha256$100000$2c36106836b362d2d98f2eb2c9f28dcc$db7495192b9a8e802f0533faf7df476ee7a1320a0b1c535c8484e36ddc0fd636', 'Demo Owner 2', 'owner', 'active');
+INSERT OR REPLACE INTO users (id, tenant_id, email, password_hash, name, role, status) VALUES ('usr_staff1', 'tenant_1', 'staff1@example.test', 'pbkdf2$sha256$100000$18ad044ae7c730505f66e362a6e6f80e$cd55cf34d7532a4817038fad479603f6244de252b7e168c264e4cafea2b3a580', 'Staff User 1', 'staff', 'active');

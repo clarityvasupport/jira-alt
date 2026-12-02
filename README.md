@@ -101,3 +101,4 @@ The Frontend UI shell is **visually complete** with realistic mock data. Phase 0
 - [ ] **Cron Trigger for recurring jobs** (PRD §9): Cloudflare Cron Trigger calling Hono API to spawn next occurrences.
 - [ ] **Tenant onboarding + business-type selection** (PRD F-02, §5): register flow picks business type + template, replaces hardcoded `tenant_1`.
 - [ ] **Google OAuth login** (PRD §11): alongside existing email/password.
+- [ ] **Staff user seeded for E2E role testing:** `staff1@example.test` / `demo1234` (staff, tenant_1) added to `scripts/seed-users.sql` — log in as staff to verify disabled settings buttons + 403 toasts against real D1.
