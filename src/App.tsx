@@ -122,6 +122,17 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
 
+  // Register state
+  const [isRegister, setIsRegister] = useState(false);
+  const [regEmail, setRegEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regName, setRegName] = useState('');
+  const [regBusinessType, setRegBusinessType] = useState('Cleaning');
+  const [regOtherBusinessType, setRegOtherBusinessType] = useState('');
+  const [regTenantName, setRegTenantName] = useState('');
+  const [regError, setRegError] = useState('');
+  const [regBusy, setRegBusy] = useState(false);
+
   const loadJobs = () => {
     fetch('/api/jobs')
       .then(async (res) => {
@@ -264,6 +275,42 @@ export default function App() {
     }
   };
 
+  const handleRegister = async (e: FormEvent) => {
+    e.preventDefault();
+    setRegBusy(true);
+    setRegError('');
+    try {
+      const businessType = regBusinessType === 'Other' && regOtherBusinessType.trim()
+        ? regOtherBusinessType.trim()
+        : regBusinessType;
+      if (!businessType) {
+        throw new Error('Please specify your business type');
+      }
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: regEmail,
+          password: regPassword,
+          name: regName,
+          business_type: regBusinessType,
+          tenant_name: regTenantName.trim() || undefined,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      setUser(data.user);
+      showToast(`Account created for "${data.tenant?.name}" (${data.tenant?.business_type})`);
+    } catch (err) {
+      setRegError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRegBusy(false);
+    }
+  };
+
   const handleLogout = async () => {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
@@ -362,42 +409,126 @@ export default function App() {
       <div className="max-w-md mx-auto h-[100dvh] bg-gray-50 flex flex-col justify-center px-6 font-sans">
         <div className="mb-8 text-center">
           <div className="font-bold text-2xl text-indigo-600 tracking-tight">SaaS CRM</div>
-          <div className="text-sm text-gray-500 mt-1">Sign in to continue</div>
+          <div className="text-sm text-gray-500 mt-1">
+            {isRegister ? 'Create your account' : 'Sign in to continue'}
+          </div>
         </div>
-        <form onSubmit={handleLogin} className="flex flex-col gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Email</label>
-            <input
-              type="email"
-              required
-              value={loginEmail}
-              onChange={e => setLoginEmail(e.target.value)}
-              className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
-              placeholder="you@example.com"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Password</label>
-            <input
-              type="password"
-              required
-              value={loginPassword}
-              onChange={e => setLoginPassword(e.target.value)}
-              className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
-              placeholder="••••••••"
-            />
-          </div>
-          {loginError && (
+        <button
+          onClick={() => setIsRegister(!isRegister)}
+          className={`text-xs font-semibold ${isRegister ? 'text-indigo-600' : 'text-gray-500'} hover:text-indigo-600 mb-4`}
+        >
+          {isRegister ? 'Already have an account? Sign in' : 'Don\'t have an account? Sign up'}
+        </button>
+        <form onSubmit={isRegister ? handleRegister : handleLogin} className="flex flex-col gap-4">
+          {isRegister ? (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Full name</label>
+                <input
+                  type="text"
+                  required
+                  value={regName}
+                  onChange={e => setRegName(e.target.value)}
+                  className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                  placeholder="Jane Smith"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Email</label>
+                <input
+                  type="email"
+                  required
+                  value={regEmail}
+                  onChange={e => setRegEmail(e.target.value)}
+                  className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                  placeholder="you@example.com"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Password</label>
+                <input
+                  type="password"
+                  required
+                  value={regPassword}
+                  onChange={e => setRegPassword(e.target.value)}
+                  className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                  placeholder="••••••••"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Business type</label>
+                <select
+                  required
+                  value={regBusinessType}
+                  onChange={e => setRegBusinessType(e.target.value)}
+                  className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                >
+                  <option value="Cleaning">Cleaning</option>
+                  <option value="Renovation">Renovation</option>
+                  <option value="Design">Design</option>
+                  <option value="Other">Other</option>
+                </select>
+                {regBusinessType === 'Other' && (
+                  <div className="mt-2">
+                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Specify business type</label>
+                    <input
+                      type="text"
+                      value={regOtherBusinessType}
+                      onChange={e => setRegOtherBusinessType(e.target.value)}
+                      className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                      placeholder="e.g. Landscaping"
+                    />
+                  </div>
+                )}
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Business name (optional)</label>
+                <input
+                  type="text"
+                  value={regTenantName}
+                  onChange={e => setRegTenantName(e.target.value)}
+                  className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                  placeholder="Sparkle Cleaning Co."
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Email</label>
+                <input
+                  type="email"
+                  required
+                  value={loginEmail}
+                  onChange={e => setLoginEmail(e.target.value)}
+                  className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                  placeholder="you@example.com"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase">Password</label>
+                <input
+                  type="password"
+                  required
+                  value={loginPassword}
+                  onChange={e => setLoginPassword(e.target.value)}
+                  className="w-full border border-gray-200 rounded-xl p-3 focus:outline-none focus:border-indigo-500 bg-white"
+                  placeholder="••••••••"
+                />
+              </div>
+            </>
+          )}
+          {isRegister ? regError : loginError && (
             <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl p-3">
-              {loginError}
+              {isRegister ? regError : loginError}
             </div>
           )}
           <button
             type="submit"
-            disabled={loginBusy}
+            disabled={isRegister ? regBusy : loginBusy}
             className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold py-4 rounded-xl shadow-lg transition"
           >
-            {loginBusy ? 'Signing in…' : 'Sign In'}
+            {isRegister ? (regBusy ? 'Creating account…' : 'Create Account') : (loginBusy ? 'Signing in…' : 'Sign In')}
           </button>
           <p className="text-center text-xs text-gray-400 mt-2">
             Dev seed: <code>demo1@example.test</code> / <code>demo1234</code>

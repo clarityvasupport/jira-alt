@@ -135,14 +135,22 @@ function requireRole(allowed: string[]): MiddlewareHandler {
 
 app.post('/api/auth/register', async (c) => {
   try {
-    const { email, password, name } = await c.req.json<{
+    const { email, password, name, business_type, tenant_name } = await c.req.json<{
       email: string
       password: string
       name: string
+      business_type?: string
+      tenant_name?: string
     }>()
 
     if (!email || !password || !name) {
       return c.json({ error: 'email, password, and name are required' }, 400)
+    }
+
+    const validBusinessTypes = new Set(['Cleaning', 'Renovation', 'Design', 'Other'])
+    const bizType = business_type && validBusinessTypes.has(business_type) ? business_type : null
+    if (!bizType) {
+      return c.json({ error: 'business_type must be one of: Cleaning, Renovation, Design, Other' }, 400)
     }
 
     const secret = resolveSecret(c.env)
@@ -155,10 +163,14 @@ app.post('/api/auth/register', async (c) => {
       return c.json({ error: 'User already exists' }, 409)
     }
 
-    // Default tenant until tenant selection/onboarding is wired (Phase 5)
-    const tenantId = 'tenant_1'
-    const userId = generateId('usr')
+    // Create a new tenant for this owner (replaces hardcoded tenant_1)
+    const tenantId = generateId('ten')
+    const tenantDisplayName = (tenant_name ?? '').trim() || `${bizType} Business`
+    await c.env.DB.prepare(
+      'INSERT INTO tenants (id, name, business_type) VALUES (?1, ?2, ?3)'
+    ).bind(tenantId, tenantDisplayName, bizType).run()
 
+    const userId = generateId('usr')
     const passwordHash = await hashPassword(password)
 
     await c.env.DB.prepare(
@@ -193,6 +205,11 @@ app.post('/api/auth/register', async (c) => {
           email,
           name,
           role: 'owner',
+        },
+        tenant: {
+          id: tenantId,
+          name: tenantDisplayName,
+          business_type: bizType,
         },
       },
       201,

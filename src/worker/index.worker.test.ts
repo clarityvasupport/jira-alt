@@ -192,6 +192,16 @@ function createMockD1(): { db: D1Mock; sessions: Record<string, MockSession> } {
         }
       }
 
+      // ── Register: INSERT INTO tenants ──
+      if (norm.startsWith('INSERT INTO tenants')) {
+        return {
+          bind: () => prepared(),
+          all: () => Promise.resolve(EMPTY),
+          run: () => Promise.resolve({ meta: { changes: 1 } }),
+          first: () => Promise.resolve(null),
+        }
+      }
+
       // ── Create session: INSERT INTO sessions ──
       if (norm.startsWith('INSERT INTO sessions')) {
         return {
@@ -442,11 +452,13 @@ describe('Auth + Tenant Isolation (worker)', () => {
   it('successfully registers a new user and returns session cookie', async () => {
     const res = await req('POST', '/api/auth/register', {
       email: 'newuser@example.test', password: 'securepass123', name: 'New User',
+      business_type: 'Cleaning',
     }, {}, db)
     expect(res.status).toBe(201)
     const json = await res.json()
     expect(json.user.email).toBe('newuser@example.test')
     expect(json.user.role).toBe('owner')
+    expect(json.tenant.business_type).toBe('Cleaning')
     const cookie = await extractSetCookie(res)
     expect(cookie).toBeTruthy()
     // Verify cookie attributes on the raw Set-Cookie header
@@ -459,9 +471,11 @@ describe('Auth + Tenant Isolation (worker)', () => {
   it('rejects duplicate registration', async () => {
     await req('POST', '/api/auth/register', {
       email: 'dup@example.test', password: 'securepass123', name: 'Dup User',
+      business_type: 'Cleaning',
     }, {}, db)
     const res = await req('POST', '/api/auth/register', {
       email: 'dup@example.test', password: 'securepass123', name: 'Dup User 2',
+      business_type: 'Cleaning',
     }, {}, db)
     expect(res.status).toBe(409)
   })
