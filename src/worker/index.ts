@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type MiddlewareHandler } from 'hono'
 import type { D1Database } from '@cloudflare/workers-types'
 import {
   verifyPassword,
@@ -118,6 +118,18 @@ app.use('/api/*', async (c, next) => {
 
   await next()
 })
+
+// ─── Role guard ─────────────────────────────────────────────────────────────
+// Restrict write routes to owner/admin. Staff can read everything.
+function requireRole(allowed: string[]): MiddlewareHandler {
+  return async (c, next) => {
+    const user = c.get('user')
+    if (!user || !allowed.includes((user as { role: string }).role)) {
+      return c.json({ error: 'Forbidden: insufficient role' }, 403)
+    }
+    await next()
+  }
+}
 
 // ─── Auth routes (public — register / login) ────────────────────────────────
 
@@ -940,7 +952,7 @@ app.get('/api/pipeline-stages', async (c) => {
   }
 })
 
-app.post('/api/pipeline-stages', async (c) => {
+app.post('/api/pipeline-stages', requireRole(['owner', 'admin']), async (c) => {
   try {
     const tenant_id = c.get('tenant_id')
     const body = await c.req.json<{ name: string }>()
@@ -968,7 +980,7 @@ app.post('/api/pipeline-stages', async (c) => {
   }
 })
 
-app.delete('/api/pipeline-stages/:id', async (c) => {
+app.delete('/api/pipeline-stages/:id', requireRole(['owner', 'admin']), async (c) => {
   try {
     const tenant_id = c.get('tenant_id')
     const stageId = Number(c.req.param('id'))
@@ -1008,7 +1020,7 @@ app.delete('/api/pipeline-stages/:id', async (c) => {
   }
 })
 
-app.patch('/api/pipeline-stages/:id', async (c) => {
+app.patch('/api/pipeline-stages/:id', requireRole(['owner', 'admin']), async (c) => {
   try {
     const tenant_id = c.get('tenant_id')
     const stageId = Number(c.req.param('id'))
@@ -1325,9 +1337,18 @@ app.get('/api/custom-fields', async (c) => {
   }
 })
 
-app.post('/api/custom-fields', async (c) => {
+app.post('/api/custom-fields', requireRole(['owner', 'admin']), async (c) => {
   try {
     const tenant_id = c.get('tenant_id')
+
+    // Free plan limit: max 5 custom fields per tenant (PRD F-15)
+    const countRow = await c.env.DB.prepare(
+      'SELECT COUNT(*) AS n FROM custom_fields WHERE tenant_id = ?1'
+    ).bind(tenant_id).first<{ n: number }>()
+    if ((countRow?.n ?? 0) >= 5) {
+      return c.json({ error: 'Free plan limit: maximum 5 custom fields. Remove a field before adding another.' }, 403)
+    }
+
     const body = await c.req.json<{ name: string; type: string; options?: string[] }>()
     const name = (body.name ?? '').trim()
     const type = (body.type ?? '').trim()
@@ -1366,7 +1387,7 @@ app.post('/api/custom-fields', async (c) => {
   }
 })
 
-app.patch('/api/custom-fields/:id', async (c) => {
+app.patch('/api/custom-fields/:id', requireRole(['owner', 'admin']), async (c) => {
   try {
     const tenant_id = c.get('tenant_id')
     const fieldId = Number(c.req.param('id'))
@@ -1424,7 +1445,7 @@ app.patch('/api/custom-fields/:id', async (c) => {
   }
 })
 
-app.delete('/api/custom-fields/:id', async (c) => {
+app.delete('/api/custom-fields/:id', requireRole(['owner', 'admin']), async (c) => {
   try {
     const tenant_id = c.get('tenant_id')
     const fieldId = Number(c.req.param('id'))
@@ -1457,7 +1478,7 @@ app.get('/api/automations', async (c) => {
   }
 })
 
-app.patch('/api/automations/:id', async (c) => {
+app.patch('/api/automations/:id', requireRole(['owner', 'admin']), async (c) => {
   try {
     const tenant_id = c.get('tenant_id')
     const autoId = Number(c.req.param('id'))

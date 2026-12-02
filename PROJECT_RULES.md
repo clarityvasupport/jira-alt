@@ -122,9 +122,6 @@ Push when **any** of these is true:
 git status            # confirm how many ahead
 git log --oneline origin/main..HEAD   # show what will push
 git push origin main
-
-Before every edit — even "unchanged" files — verify anchors:
-- `grep -n "pattern" file` — exact match count
 - `sed -n 'START,ENDp' file` — view block
 - `wc -l file` — confirm size
 

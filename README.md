@@ -96,9 +96,8 @@ The Frontend UI shell is **visually complete** with realistic mock data. Phase 0
 - [x] **Phase 24 (Custom Fields CRUD):** `GET/POST/PATCH/DELETE /api/custom-fields` with type whitelist (Text/Number/Dropdown/Date/Checkbox), duplicate-name guard, tenant-scoped. Settings→Fields reads DB, add/edit modal, inline remove.
 - [x] **Phase 25 (Automations Persistence):** `GET /api/automations` + `PATCH /api/automations/:id` (toggle `active`, optional `name`). Settings→Automations reads DB, toggle persists via optimistic update + rollback, header shows active count.
 - [x] **Phase 26 (Custom Fields Values API):** Migration 0007 adds `leads.custom_fields TEXT` (JSON) and `custom_fields.options TEXT` (JSON array). `validateLeadCustomFields()` enforces: key exists in tenant definitions, type matches (Text/Number/Dropdown/Date/Checkbox), Dropdown value ∈ options. `/api/leads` POST/PATCH accept `custom_fields`; GET returns parsed object. `/api/custom-fields` accepts `options` (Dropdown only).
-- [ ] **Phase 2:** Hono CRUD routes (Contacts, Leads, Activities, Tasks) + TanStack Query on the client.
-- [ ] **Phase 3:** Jobs recurrence engine (Cron Trigger).
-- [ ] **Phase 4:** Form builder & public submissions.
-- [ ] **Phase 5:** Roles, plan limits, custom fields enforcement.
-- [ ] **Phase 6:** Privacy export, tenant deletion, audit log.
-- [ ] **Phase 7:** Navigation & UI realignment to PRD mobile spec.
+- [x] **Phase 27 (Roles + Free plan limits):** Role-based access control — `requireRole(['owner','admin'])` middleware on settings write routes (custom-fields POST/PATCH/DELETE, automations PATCH, pipeline-stages POST/PATCH/DELETE). Staff can read everything but cannot modify settings. Free plan limit: max 5 custom fields per tenant (403 on 6th). UI: role badges on header + team list, "+ Invite"/"+ Add Field"/"Remove stage" gated by role, "at limit" message at 5 fields.
+- [ ] **Privacy export, tenant deletion, audit log** (PRD F-17, §12): data export CSV, `DELETE` confirmation, consent checkbox, audit log write routes.
+- [ ] **Cron Trigger for recurring jobs** (PRD §9): Cloudflare Cron Trigger calling Hono API to spawn next occurrences.
+- [ ] **Tenant onboarding + business-type selection** (PRD F-02, §5): register flow picks business type + template, replaces hardcoded `tenant_1`.
+- [ ] **Google OAuth login** (PRD §11): alongside existing email/password.

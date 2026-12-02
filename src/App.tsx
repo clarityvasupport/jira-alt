@@ -415,8 +415,13 @@ export default function App() {
         <div className="font-bold text-lg text-indigo-600 tracking-tight capitalize">
           {activeTab === 'home' ? 'SaaS CRM' : activeTab}
         </div>
-        <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-sm cursor-pointer">
+        <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-sm cursor-pointer group relative">
           CV
+          {user && (
+            <span className={`absolute -right-1 -top-1 flex items-center justify-center min-w-[16px] h-6 px-1.5 ${user.role === 'owner' ? 'bg-red-100 text-red-700' : user.role === 'admin' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'} rounded-full text-[10px] font-bold uppercase`}>
+              {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
+            </span>
+          )}
         </div>
       </header>
 
@@ -599,8 +604,13 @@ export default function App() {
                     <p className="text-xs text-gray-500">{users.length} user{users.length === 1 ? '' : 's'} · Free Plan</p>
                   </div>
                   <button
-                    onClick={() => showToast('Invite flow coming in a future phase')}
-                    className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-semibold"
+                    onClick={() => {
+                      if (!user || (user.role !== 'owner' && user.role !== 'admin')) {
+                        return showToast('Invite is owner/admin only');
+                      }
+                      showToast('Invite flow coming in a future phase');
+                    }}
+                    className={`bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-semibold ${user && user.role !== 'owner' && user.role !== 'admin' ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >+ Invite</button>
                 </div>
                 <div className="bg-white rounded-xl border border-gray-100 shadow-sm divide-y divide-gray-50">
@@ -618,8 +628,11 @@ export default function App() {
                             <div className="font-semibold text-gray-900 text-sm truncate">
                               {u.name}{isSelf ? ' (You)' : ''}
                             </div>
-                            <div className="text-xs text-gray-500 truncate">
+                            <div className="text-xs text-gray-500 truncate flex items-center gap-1">
                               {u.role}{u.status !== 'active' ? ` · ${u.status}` : ''} · {u.email}
+                              <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${u.role === 'owner' ? 'bg-red-100 text-red-700 border border-red-200' : u.role === 'admin' ? 'bg-amber-100 text-amber-700 border border-amber-200' : 'bg-blue-100 text-blue-700 border border-blue-200'}`}>
+                                {u.role.charAt(0).toUpperCase() + u.role.slice(1)}
+                              </span>
                             </div>
                           </div>
                         </div>
@@ -637,11 +650,21 @@ export default function App() {
                 <div className="flex justify-between items-end mb-4">
                   <div>
                     <h2 className="text-xl font-bold text-gray-900">Custom Fields</h2>
-                    <p className="text-xs text-gray-500">{customFields.length} of 5 fields used</p>
+                    <p className={`text-xs font-medium ${customFields.length >= 5 ? 'text-red-600' : 'text-gray-500'}`}>
+                      {customFields.length} of 5 fields used{customFields.length >= 5 ? ' — Free plan limit reached' : ''}
+                    </p>
                   </div>
                   <button
-                    onClick={() => setFieldModal({ id: null, name: '', type: 'Text' })}
-                    className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-semibold"
+                    onClick={() => {
+                      if (!user || (user.role !== 'owner' && user.role !== 'admin')) {
+                        return showToast('Add field is owner/admin only');
+                      }
+                      if (customFields.length >= 5) {
+                        return showToast('Free plan limit: max 5 custom fields');
+                      }
+                      setFieldModal({ id: null, name: '', type: 'Text' });
+                    }}
+                    className={`bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-semibold ${(!user || (user.role !== 'owner' && user.role !== 'admin') || customFields.length >= 5) ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >+ Add Field</button>
                 </div>
                 <div className="bg-white rounded-xl border border-gray-100 shadow-sm divide-y divide-gray-50">
@@ -794,21 +817,26 @@ export default function App() {
                       />
                       {stageRows.length > 1 && (
                         <button
-                          onClick={async () => {
-                            try {
-                              const res = await fetch(`/api/pipeline-stages/${row.id}`, { method: 'DELETE' });
-                              if (!res.ok) {
-                                const body = await res.json().catch(() => ({}));
-                                showToast(body.error ?? `Failed to remove stage (HTTP ${res.status})`);
-                                return;
-                              }
-                              showToast(`Stage "${row.name}" removed`);
-                              loadStages();
-                            } catch (err) {
-                              reportError('Failed to remove stage', err);
+                          onClick={() => {
+                            if (!user || (user.role !== 'owner' && user.role !== 'admin')) {
+                              return showToast('Remove stage is owner/admin only');
                             }
+                            (async () => {
+                              try {
+                                const res = await fetch(`/api/pipeline-stages/${row.id}`, { method: 'DELETE' });
+                                if (!res.ok) {
+                                  const body = await res.json().catch(() => ({}));
+                                  showToast(body.error ?? `Failed to remove stage (HTTP ${res.status})`);
+                                  return;
+                                }
+                                showToast(`Stage "${row.name}" removed`);
+                                loadStages();
+                              } catch (err) {
+                                reportError('Failed to remove stage', err);
+                              }
+                            })();
                           }}
-                          className="text-xs text-red-500 font-semibold hover:text-red-700"
+                          className={`text-xs text-red-500 font-semibold hover:text-red-700 ${user && (user.role !== 'owner' && user.role !== 'admin') ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >Remove</button>
                       )}
                     </div>
@@ -817,6 +845,9 @@ export default function App() {
 
                 <form onSubmit={async (e) => {
                   e.preventDefault();
+                  if (!user || (user.role !== 'owner' && user.role !== 'admin')) {
+                    return showToast('Add stage is owner/admin only');
+                  }
                   const name = newStageName.trim();
                   if (!name) return;
                   try {

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import app from './index'
+import { signSessionCookie } from '../lib/auth'
 
 type D1Prepared = {
   bind: (...args: unknown[]) => D1Prepared
@@ -46,6 +47,13 @@ interface MockJob {
   title: string
 }
 
+interface MockCustomField {
+  id: number
+  tenant_id: string
+  name: string
+  type: string
+}
+
 const EMPTY = { results: [] } as { results: unknown[] }
 
 function prepared(overrides: Partial<{
@@ -61,11 +69,12 @@ function prepared(overrides: Partial<{
   }
 }
 
-function createMockD1(): D1Mock {
+function createMockD1(): { db: D1Mock; sessions: Record<string, MockSession> } {
   const users: Record<string, MockUser> = {}
   const sessions: Record<string, MockSession> = {}
   const leads: MockLead[] = []
   const jobs: MockJob[] = []
+  const customFields: MockCustomField[] = []
 
   users['usr_demo1'] = {
     id: 'usr_demo1', tenant_id: 'tenant_1', email: 'demo1@example.test',
@@ -76,6 +85,12 @@ function createMockD1(): D1Mock {
     id: 'usr_demo2', tenant_id: 'tenant_2', email: 'demo2@example.test',
     password_hash: 'pbkdf2$sha256$100000$2c36106836b362d2d98f2eb2c9f28dcc$db7495192b9a8e802f0533faf7df476ee7a1320a0b1c535c8484e36ddc0fd636',
     name: 'Demo Owner 2', role: 'owner', status: 'active',
+  }
+  // Staff user for role enforcement tests
+  users['usr_staff1'] = {
+    id: 'usr_staff1', tenant_id: 'tenant_1', email: 'staff1@example.test',
+    password_hash: 'pbkdf2$sha256$100000$saltstaff$hashstaff',
+    name: 'Staff User 1', role: 'staff', status: 'active',
   }
 
   leads.push(
@@ -244,6 +259,68 @@ function createMockD1(): D1Mock {
         }
       }
 
+      // ── SELECT COUNT custom_fields (plan limit check) ──
+      if (norm.startsWith('SELECT COUNT(*) AS n FROM custom_fields WHERE tenant_id = ?1')) {
+        return {
+          bind: (...args: unknown[]) => {
+            const tenantId = args[0] as string
+            const n = customFields.filter((f) => f.tenant_id === tenantId).length
+            return prepared({
+              first: () => Promise.resolve({ n }),
+            })
+          },
+          all: () => Promise.resolve(EMPTY),
+          run: () => Promise.resolve({}),
+          first: () => Promise.resolve(null),
+        }
+      }
+
+      // ── SELECT custom_fields by name (dup check) ──
+      if (norm.startsWith('SELECT id FROM custom_fields WHERE tenant_id = ?1 AND name = ?2')) {
+        return {
+          bind: (...args: unknown[]) => {
+            const tenantId = args[0] as string
+            const name = args[1] as string
+            const existing = customFields.find((f) => f.tenant_id === tenantId && f.name === name)
+            return prepared({
+              first: () => Promise.resolve(existing || null),
+            })
+          },
+          all: () => Promise.resolve(EMPTY),
+          run: () => Promise.resolve({}),
+          first: () => Promise.resolve(null),
+        }
+      }
+
+      // ── INSERT INTO custom_fields ──
+      if (norm.startsWith('INSERT INTO custom_fields')) {
+        return {
+          bind: (...args: unknown[]) => {
+            const [tenantId, name, type] = args as [string, string, string]
+            const id = customFields.length + 1
+            customFields.push({ id, tenant_id: tenantId, name, type })
+            return prepared({
+              run: () => Promise.resolve({ meta: { last_row_id: id, changes: 1 } }),
+            })
+          },
+          all: () => Promise.resolve(EMPTY),
+          run: () => Promise.resolve({}),
+          first: () => Promise.resolve(null),
+        }
+      }
+
+      // ── UPDATE automations (toggle active) ──
+      if (norm.startsWith('UPDATE automations SET')) {
+        return {
+          bind: () => prepared({
+            run: () => Promise.resolve({ meta: { changes: 1 } }),
+          }),
+          all: () => Promise.resolve(EMPTY),
+          run: () => Promise.resolve({ meta: { changes: 1 } }),
+          first: () => Promise.resolve(null),
+        }
+      }
+
       // ── SELECT job_tasks ──
       if (norm.startsWith('SELECT * FROM job_tasks WHERE job_id = ?1')) {
         return {
@@ -260,7 +337,7 @@ function createMockD1(): D1Mock {
     },
   }
 
-  return db
+  return { db, sessions }
 }
 
 type Bindings = {
@@ -275,14 +352,15 @@ async function req(
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
-  db?: D1Mock
+  db?: D1Mock | { db: D1Mock; sessions: Record<string, MockSession> }
 ) {
   const init: RequestInit = { method, headers }
   if (body) {
     init.headers = { ...init.headers, 'Content-Type': 'application/json' }
     init.body = JSON.stringify(body)
   }
-  const env: Bindings = { DB: db ?? createMockD1(), SESSION_SECRET }
+  const dbInstance = db && 'db' in db ? db.db : db
+  const env: Bindings = { DB: dbInstance ?? createMockD1().db, SESSION_SECRET }
   return app.fetch(
     new Request(`http://localhost${path}`, init),
     env,
@@ -300,10 +378,30 @@ async function extractSetCookie(res: Response): Promise<string | null> {
 
 describe('Auth + Tenant Isolation (worker)', () => {
   let db: D1Mock
+  let sessions: Record<string, MockSession>
 
   beforeEach(() => {
-    db = createMockD1()
+    const mock = createMockD1()
+    db = mock.db
+    sessions = mock.sessions
   })
+
+  /** Create a signed session cookie for a given user id. */
+  async function createSessionForUser(userId: string): Promise<string> {
+    const now = Date.now()
+    const sessionId = `sess_test_${userId}`
+    sessions[sessionId] = {
+      id: sessionId,
+      user_id: userId,
+      tenant_id: 'tenant_1',
+      created_at: now,
+      last_active_at: now,
+      idle_expires_at: now + 7 * 24 * 60 * 60 * 1000,
+      absolute_expires_at: now + 30 * 24 * 60 * 60 * 1000,
+    }
+    const signed = await signSessionCookie(sessionId, 'test-secret-do-not-use-in-production')
+    return `session_id=${signed}`
+  }
 
   it('rejects unauthenticated access to /api/leads', async () => {
     const res = await req('GET', '/api/leads', undefined, {}, db)
@@ -452,5 +550,68 @@ describe('Auth + Tenant Isolation (worker)', () => {
     const json = await res.json()
     expect(json.user.email).toBe('demo1@example.test')
     expect(json.user.tenant_id).toBe('tenant_1')
+  })
+
+  // ─── Role enforcement tests ───
+
+  it('rejects staff creating custom field (403 insufficient role)', async () => {
+    const cookie = await createSessionForUser('usr_staff1')
+    const res = await req('POST', '/api/custom-fields', {
+      name: 'Property Type',
+      type: 'Dropdown',
+    }, { Cookie: cookie }, db)
+    expect(res.status).toBe(403)
+    const json = await res.json()
+    expect(json.error).toContain('Forbidden')
+  })
+
+  it('allows owner creating custom field (201)', async () => {
+    const cookie = await createSessionForUser('usr_demo1')
+    const res = await req('POST', '/api/custom-fields', {
+      name: 'Property Type',
+      type: 'Dropdown',
+    }, { Cookie: cookie }, db)
+    expect(res.status).toBe(201)
+    const json = await res.json()
+    expect(json.name).toBe('Property Type')
+    expect(json.type).toBe('Dropdown')
+  })
+
+  it('rejects staff toggling automation (403 insufficient role)', async () => {
+    const cookie = await createSessionForUser('usr_staff1')
+    const res = await req('PATCH', '/api/automations/1', {
+      active: false,
+    }, { Cookie: cookie }, db)
+    expect(res.status).toBe(403)
+  })
+
+  it('allows owner toggling automation (200)', async () => {
+    const cookie = await createSessionForUser('usr_demo1')
+    const res = await req('PATCH', '/api/automations/1', {
+      active: false,
+    }, { Cookie: cookie }, db)
+    expect(res.status).toBe(200)
+  })
+
+  // ─── Free plan limit tests (max 5 custom fields) ───
+
+  it('rejects 6th custom field (403 plan limit)', async () => {
+    const cookie = await createSessionForUser('usr_demo1')
+    // Create 5 custom fields (owner can create)
+    for (let i = 1; i <= 5; i++) {
+      const res = await req('POST', '/api/custom-fields', {
+        name: `Field ${i}`,
+        type: 'Text',
+      }, { Cookie: cookie }, db)
+      expect(res.status).toBe(201)
+    }
+    // 6th field should be rejected
+    const res = await req('POST', '/api/custom-fields', {
+      name: 'Field 6',
+      type: 'Text',
+    }, { Cookie: cookie }, db)
+    expect(res.status).toBe(403)
+    const json = await res.json()
+    expect(json.error).toContain('Free plan limit')
   })
 })
